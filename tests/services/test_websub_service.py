@@ -286,7 +286,7 @@ def test_renew_expiring_subscriptions_spawns_thread(tmp_path):
     def fake_subscribe(feed_url, hub_url):
         calls.append(feed_url)
 
-    svc.subscribe = fake_subscribe  # type: ignore[method-assign]  # ty: ignore[invalid-assignment]
+    svc.subscribe = fake_subscribe  # type: ignore[method-assign]
     import threading
 
     _before = set(threading.enumerate())

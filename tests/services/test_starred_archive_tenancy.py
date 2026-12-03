@@ -62,7 +62,7 @@ def _service(background_user_ids):
         sanitize_readability_html=lambda h: h,
         background_user_ids=background_user_ids,
     )
-    svc._archive_entry = lambda feed_url, entry_id: seen.append(  # type: ignore[method-assign]  # ty: ignore[invalid-assignment]
+    svc._archive_entry = lambda feed_url, entry_id: seen.append(  # type: ignore[method-assign]
         (tenancy.current_user_id(), feed_url)
     )
     return svc, seen

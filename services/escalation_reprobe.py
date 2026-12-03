@@ -137,7 +137,7 @@ def probe_direct(feed_url: str, user_agent: str) -> bool:
         return False
     if status != 200:
         return False
-    if bot_challenge.detect_challenge_headers(headers) or bot_challenge.detect_challenge(headers.get("content-type"), body):  # ty: ignore[unresolved-attribute]
+    if bot_challenge.detect_challenge_headers(headers) or bot_challenge.detect_challenge(headers.get("content-type"), body):  # ty: ignore[missing-attribute]
         return False
     if _looks_like_json_feed(body):
         return True
