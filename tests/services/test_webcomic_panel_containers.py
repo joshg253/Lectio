@@ -249,3 +249,32 @@ def test_a_body_with_a_video_gets_no_panel(webcomic_injection):
     body = '<p>a tiny snek reel!</p><p><video controls preload="none" width="720" height="1280"></video></p>'
     content, lead = _inject(body)
     assert content == body and lead == CARD_URL
+
+
+# smbc-comics.com names the strip after its slug, so "Nose Elf" plus the "_ad" it appends read as an ad slot: the panel was rejected
+# and the bonus panel below it became the lead image.
+SMBC = """
+<div id="cc-comicbody"><img title="Hovertext" src="https://www.smbc-comics.com/comics/1795996737-noseelf_ad.png" id="cc-comic" /></div>
+<div id="aftercomic"><img src='https://www.smbc-comics.com/comics/179599677520261130after.webp'></div>
+"""
+
+
+def test_smbc_comic_whose_filename_looks_like_an_ad_slot(svc):
+    page = "https://www.smbc-comics.com/comic/nose-elf"
+    comic = "https://www.smbc-comics.com/comics/1795996737-noseelf_ad.png"
+    assert svc._extract_preferred_source_image_url(SMBC, page, page, is_webcomic=True) == comic
+    # Cached values are re-vetted on read without a source URL, so the trust cannot depend on one.
+    assert svc._is_image_url_acceptable(comic, None, None, allow_extensionless=True, skip_logo_patterns=True)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.com/comics/1795996737-noseelf_ad.png",
+        "https://notsmbc-comics.com/comics/1795996737-noseelf_ad.png",
+        "https://www.smbc-comics.com/ads/1795996737-noseelf.png",
+        "https://www.smbc-comics.com/images/sidebar_ad.png",
+    ],
+)
+def test_ad_filenames_are_still_rejected_elsewhere(svc, url):
+    assert not svc._is_image_url_acceptable(url, None, None, allow_extensionless=True)

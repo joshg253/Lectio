@@ -495,6 +495,12 @@ class SMBCPlugin:
     def _is_target(self, url: str) -> bool:
         return self.host in urlparse(url).netloc.lower()
 
+    def trusts_image_filename(self, image_url: str) -> bool:
+        """SMBC names a strip after its slug plus suffixes such as "_ad", so a filename there says nothing about ad slots."""
+        parsed = urlparse(image_url)
+        host = parsed.netloc.lower()
+        return (host == self.host or host.endswith("." + self.host)) and parsed.path.startswith(self._COMIC_PATH)
+
     def should_bypass_cached_url(self, *, entry_link: str, cached_url: str) -> bool:
         if not self._is_target(entry_link):
             return False

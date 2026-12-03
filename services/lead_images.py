@@ -3477,6 +3477,10 @@ class LeadImageService:
                 continue
         return False
 
+    def _plugin_trusts_image_filename(self, image_url: str) -> bool:
+        """True when a plugin says this URL's filename carries no ad-slot signal (optional plugin hook)."""
+        return any(getattr(plugin, "trusts_image_filename", lambda _u: False)(image_url) for plugin in self._plugins)
+
     def _is_image_url_acceptable(
         self,
         image_url: str,
@@ -3692,7 +3696,7 @@ class LeadImageService:
         _ad_dir, _, _ad_name = parsed.path.rpartition("/")
         if self._AD_URL_PATTERNS.search(_ad_dir + "/"):
             return False
-        if not opaque_name and self._AD_URL_PATTERNS.search("/" + _ad_name):
+        if not opaque_name and self._AD_URL_PATTERNS.search("/" + _ad_name) and not self._plugin_trusts_image_filename(image_url):
             return False
 
         path = parsed.path.lower()
