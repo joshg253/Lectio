@@ -411,6 +411,11 @@ for the precedent) plus a paced walker. Worth a real plan before any code.
 
 Nothing here is scheduled — just what to check if a related symptom recurs.
 
+### SMBC comic rejected as an ad
+
+`trusts_image_filename` covers only the `_ad` filename check. A strip slug containing an ad-slot word (`sponsored`, `billboard`; see
+`_AD_SLOT_NAME_RE`) would still be rejected by `is_ad_url`. None seen.
+
 ### CodeQL board
 
 The 48 route-split alerts (28 `py/url-redirection`, 20 `py/stack-trace-exposure`) were fixed 2026-09-30, not dismissed: redirect targets go
