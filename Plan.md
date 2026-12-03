@@ -21,6 +21,10 @@ Empty.
 
 **Do next** — small, concrete, decided.
 
+### Wide video and tables can overflow Readability mode (2026-12-02)
+
+`.entry-readability-content` lacks the `video { width: 100% }` rule and horizontal clipping that `.entry-content` has.
+
 ### Mark-read menu ignores the feed-tag chip and the Inbox scope (2026-10-20)
 
 The menu forms post `q`, `tag`, `star_only` and the Filter-this-view term, but not `feed_tag` (`selected_feed_tag`) or the Inbox
