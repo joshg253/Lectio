@@ -328,7 +328,8 @@ could have named.
 `[-_]ad[0-9]` exists for `Cert-ad1.png` and cannot tell it from `-ad27-` inside a
 UUID — two Tapas panels were rejected as ad slots. `_UUID_BASENAME_RE` generalizes
 the one-host-at-a-time exemptions. Only the *filename* half is exempt: `/ads/`
-still names a directory, so a UUID in an ads directory is still an ad.
+still names a directory, so a UUID in an ads directory is still an ad. A plugin can claim the same filename-only exemption through
+`trusts_image_filename`: SMBC builds comic filenames from the strip's slug plus `_ad`.
 
 ## An embed URL wearing an anchor is still an embed
 
