@@ -21,6 +21,16 @@ Empty.
 
 **Do next** — small, concrete, decided.
 
+### Page-topics drain thread can outlive its test database (2026-12-03)
+
+A full `make test` run warns of an unhandled `no such table: page_topics_queue` in a `services/page_topics.py` drain thread. Tests pass;
+drain or stop the thread in the owning fixture.
+
+### Other feed parses ignore the response headers (2026-12-03)
+
+`LeadImageService._fetch_feed_media_thumbnails` and `escalation_reprobe.probe_direct` call `feedparser.parse` on a fetched body without
+its `Content-Type`, so a header-only charset is misdecoded there. Check the podcast and YouTube parses too.
+
 ### Wide video and tables can overflow Readability mode (2026-12-02)
 
 `.entry-readability-content` lacks the `video { width: 100% }` rule and horizontal clipping that `.entry-content` has.
