@@ -21,6 +21,11 @@ Empty.
 
 **Do next** — small, concrete, decided.
 
+### Page-topics drain thread can outlive its test database (2026-12-03)
+
+A full `make test` run warns of an unhandled `no such table: page_topics_queue` in a `services/page_topics.py` drain thread. Tests pass;
+drain or stop the thread in the owning fixture.
+
 ### Wide video and tables can overflow Readability mode (2026-12-02)
 
 `.entry-readability-content` lacks the `video { width: 100% }` rule and horizontal clipping that `.entry-content` has.

@@ -309,6 +309,12 @@ A bozo feed that recovered *nothing* — an HTML error page swapped in for the
 XML, a dead FeedBurner redirect — still raises exactly as before; the override
 only fires when there's something real to keep.
 
+**Header names are lowercased before feedparser sees them.** `reader` passes a case-insensitive mapping, but feedparser copies it
+into a plain dict and looks up `content-type`, so `Content-Type` was missed: a header-only charset was ignored and well-formed feeds
+logged a "no Content-type" recovery warning. Honoring the headers
+means a declared charset now wins over the XML declaration (a server declaring the wrong one garbles that feed), and a server-sent
+`Content-Location` becomes the base for entry links.
+
 **Announcing yourself as a crawler invites a fake 404.** Auto-discovery used to
 send `Lectio/1.0 (RSS auto-discovery; +…)`, and filters match on that phrase:
 chickensoft.games returns a fabricated 404 to any UA containing it while serving
