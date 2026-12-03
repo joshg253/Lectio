@@ -295,8 +295,9 @@ class SanitizingFeedparserParser(FeedparserParser):
             # ONLY — entry links and enclosures are still resolved by feedparser.
             resolve_relative_uris=False,
             sanitize_html=False,  # Lectio sanitizes instead (keeps safe embeds)
-            # feedparser looks headers up by lowercase name in a plain dict, so "Content-Type" would be missed.
-            response_headers={k.lower(): v for k, v in (headers or {}).items()},
+            # feedparser looks headers up by lowercase name in a plain dict, so "Content-Type" would be missed. Only that one is
+            # renamed: a newly visible server Content-Location would rebase relative links, which are entry ids for GUID-less items.
+            response_headers={("content-type" if k.lower() == "content-type" else k): v for k, v in (headers or {}).items()},
         )
         _accept_recovered_bozo(url, result)
         # Rewrite old author domains -> current, on the raw result, so reader's
