@@ -14712,7 +14712,7 @@ def _list_entries_for_feeds_fetch(
             if normalized_selected_tag:
                 # Only reached when tag_filter is set, which excludes this
                 # entry ever being a _LightEntry shim — see the fast-path gate.
-                manual_tags_for_record = get_manual_tags_for_resource(reader, entry.resource_id)  # ty: ignore[unresolved-attribute]
+                manual_tags_for_record = get_manual_tags_for_resource(reader, entry.resource_id)  # ty: ignore[missing-union-attribute]
                 if normalized_selected_tag not in manual_tags_for_record:
                     continue
             if feed_tag_keys is not None and (entry.feed_url, entry.id) not in feed_tag_keys:
@@ -14775,10 +14775,10 @@ def _list_entries_for_feeds_fetch(
                 search_haystack = " ".join(
                     [
                         str(title_text or ""),
-                        str(entry.feed_resolved_title or entry.feed_url or ""),  # ty: ignore[unresolved-attribute]
+                        str(entry.feed_resolved_title or entry.feed_url or ""),  # ty: ignore[missing-union-attribute]
                         str(entry.link or ""),
                         str(getattr(entry, "authors_str", None) or ""),
-                        str(entry.summary or ""),  # ty: ignore[unresolved-attribute]
+                        str(entry.summary or ""),  # ty: ignore[missing-union-attribute]
                     ]
                 ).lower()
                 if not all(term in search_haystack for term in search_terms):

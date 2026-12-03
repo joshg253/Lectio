@@ -67,21 +67,21 @@ def greader_user_info(request: Request) -> Response:
         return Response(status_code=401)
     row = user_store.get_by_id(tenancy.current_user_id())
     display_name = row["username"] if row else tenancy.current_user_id()
-    return JSONResponse(greader_service.get_user_info(display_name))  # type: ignore[union-attr]  # ty: ignore[unresolved-attribute]
+    return JSONResponse(greader_service.get_user_info(display_name))  # type: ignore[union-attr]  # ty: ignore[missing-union-attribute]
 
 
 @router.get("/greader/reader/api/0/tag/list")
 def greader_tag_list(request: Request) -> Response:
     if not _greader_ok(request):
         return Response(status_code=401)
-    return JSONResponse(greader_service.get_tag_list())  # type: ignore[union-attr]  # ty: ignore[unresolved-attribute]
+    return JSONResponse(greader_service.get_tag_list())  # type: ignore[union-attr]  # ty: ignore[missing-union-attribute]
 
 
 @router.get("/greader/reader/api/0/subscription/list")
 def greader_subscription_list(request: Request) -> Response:
     if not _greader_ok(request):
         return Response(status_code=401)
-    return JSONResponse(greader_service.get_subscription_list())  # type: ignore[union-attr]  # ty: ignore[unresolved-attribute]
+    return JSONResponse(greader_service.get_subscription_list())  # type: ignore[union-attr]  # ty: ignore[missing-union-attribute]
 
 
 def _greader_label_name(label: str) -> str | None:
@@ -171,7 +171,7 @@ async def greader_subscription_quickadd(request: Request) -> Response:
 def greader_unread_count(request: Request) -> Response:
     if not _greader_ok(request):
         return Response(status_code=401)
-    return JSONResponse(greader_service.get_unread_counts())  # type: ignore[union-attr]  # ty: ignore[unresolved-attribute]
+    return JSONResponse(greader_service.get_unread_counts())  # type: ignore[union-attr]  # ty: ignore[missing-union-attribute]
 
 
 @router.get("/greader/reader/api/0/token")
@@ -198,7 +198,7 @@ def greader_stream_item_ids(request: Request) -> Response:
     stop_time = int(p["nt"]) if "nt" in p else None
     oldest_first = p.get("r") == "o"
     return JSONResponse(
-        greader_service.get_stream_item_ids(  # type: ignore[union-attr]  # ty: ignore[unresolved-attribute]
+        greader_service.get_stream_item_ids(  # type: ignore[union-attr]  # ty: ignore[missing-union-attribute]
             stream_id,
             count=count,
             continuation=continuation,
@@ -216,7 +216,7 @@ async def greader_stream_items_contents(request: Request) -> Response:
         return Response(status_code=401)
     form = await request.form()
     item_ids = [v for v in form.getlist("i") if isinstance(v, str)]
-    return JSONResponse(greader_service.get_items_contents(item_ids))  # type: ignore[union-attr]  # ty: ignore[unresolved-attribute]
+    return JSONResponse(greader_service.get_items_contents(item_ids))  # type: ignore[union-attr]  # ty: ignore[missing-union-attribute]
 
 
 @router.get("/greader/reader/api/0/stream/contents/{stream_id:path}")
@@ -231,7 +231,7 @@ def greader_stream_contents_path(stream_id: str, request: Request) -> Response:
     except ValueError:
         count = 20
     return JSONResponse(
-        greader_service.get_stream_contents(  # type: ignore[union-attr]  # ty: ignore[unresolved-attribute]
+        greader_service.get_stream_contents(  # type: ignore[union-attr]  # ty: ignore[missing-union-attribute]
             stream_id,
             count=count,
             continuation=p.get("c") or None,
@@ -252,7 +252,7 @@ async def greader_edit_tag(request: Request) -> Response:
     if not _greader_ok(request):
         return Response(status_code=401)
     form = await request.form()
-    greader_service.edit_tag(  # type: ignore[union-attr]  # ty: ignore[unresolved-attribute]
+    greader_service.edit_tag(  # type: ignore[union-attr]  # ty: ignore[missing-union-attribute]
         [v for v in form.getlist("i") if isinstance(v, str)],
         [v for v in form.getlist("a") if isinstance(v, str)],
         [v for v in form.getlist("r") if isinstance(v, str)],
@@ -271,7 +271,7 @@ async def greader_mark_all_as_read(request: Request) -> Response:
     timestamp = int(str(ts_raw)) // 1_000_000 if ts_raw and isinstance(ts_raw, str) else None
     threading.Thread(
         target=_run_in_user_context,
-        args=(tenancy.current_user_id(), greader_service.mark_all_as_read, stream_id, timestamp),  # ty: ignore[unresolved-attribute]
+        args=(tenancy.current_user_id(), greader_service.mark_all_as_read, stream_id, timestamp),  # ty: ignore[missing-union-attribute]
         daemon=True,
     ).start()
     return Response("OK")

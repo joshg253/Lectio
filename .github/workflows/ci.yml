@@ -23,7 +23,7 @@ jobs:
 
       - name: Install uv
         # setup-uv publishes no moving major tag; pin the exact release by SHA.
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           enable-cache: true
           # Reuse the cache only when the lockfile is unchanged.
@@ -55,7 +55,7 @@ jobs:
           fetch-depth: 0
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -79,10 +79,9 @@ jobs:
 
       # The whole-repo view, informational: shows the backlog shrinking (or
       # growing) without blocking a merge on work this PR did not touch. Both
-      # are at zero as of 2026-08-24, but ty is a preview tool whose
-      # diagnostic count has already shifted once from a version bump alone
-      # (no code change) — that's a reason to watch it here, not to gate on
-      # it whole-repo.
+      # are at zero as of 2026-12-02, but ty minor releases may add new type
+      # errors from a version bump alone (no code change) — that's a reason to
+      # watch it here, not to gate on it whole-repo.
       - name: Whole-repo lint (informational)
         continue-on-error: true
         run: uv run --frozen ruff check . --statistics

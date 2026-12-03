@@ -65,7 +65,7 @@ def _make_entry(link: str = "https://example.com/article", tags=None):
         tags = None
 
     e = _Entry()
-    e.link = link  # ty: ignore[unresolved-attribute]
+    e.link = link  # ty: ignore[missing-attribute]
     e.tags = [_Tag(t) for t in (tags or [])]
     return e
 

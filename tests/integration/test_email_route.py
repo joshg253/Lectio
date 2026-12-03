@@ -74,17 +74,17 @@ def _make_entry(title="Test Article", link="https://example.com/article", feed_t
         pass
 
     feed = _Feed()
-    feed.title = feed_title  # ty: ignore[unresolved-attribute]
+    feed.title = feed_title  # ty: ignore[missing-attribute]
 
     class _Entry:
         pass
 
     e = _Entry()
-    e.title = title  # ty: ignore[unresolved-attribute]
-    e.link = link  # ty: ignore[unresolved-attribute]
-    e.feed = feed  # ty: ignore[unresolved-attribute]
-    e.summary = summary  # ty: ignore[unresolved-attribute]
-    e.content = content  # ty: ignore[unresolved-attribute]
+    e.title = title  # ty: ignore[missing-attribute]
+    e.link = link  # ty: ignore[missing-attribute]
+    e.feed = feed  # ty: ignore[missing-attribute]
+    e.summary = summary  # ty: ignore[missing-attribute]
+    e.content = content  # ty: ignore[missing-attribute]
     return e
 
 
