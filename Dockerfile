@@ -8,9 +8,10 @@ ENV PYTHONUNBUFFERED=1 \
     LECTIO_DATA_DIR=/data
 
 # The base image can lag Debian's security fixes. `make rebuild` changes APT_REFRESH weekly so this layer is not cached forever.
+# --with-new-pkgs: a plain upgrade holds back any fix that needs a new package.
 ARG APT_REFRESH=0
 RUN export DEBIAN_FRONTEND=noninteractive \
-    && apt-get update && apt-get upgrade -y -o Dpkg::Options::=--force-confold && apt-get install -y --no-install-recommends \
+    && apt-get update && apt-get upgrade -y --with-new-pkgs -o Dpkg::Options::=--force-confold && apt-get install -y --no-install-recommends \
         libxml2 \
         libxslt1.1 \
         libjpeg62-turbo \

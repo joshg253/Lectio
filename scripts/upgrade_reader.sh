@@ -26,7 +26,7 @@ uv lock
 echo ""
 
 echo "==> Building Docker image..."
-docker compose build
+docker compose build --build-arg APT_REFRESH="$(date +%G-%V)"
 echo ""
 
 echo "==> Restarting container..."
