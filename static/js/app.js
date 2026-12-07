@@ -4400,20 +4400,17 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
       showToastMessage('Still working on it — check back in a moment.');
     }
 
-    // localStorage key marking a finished batch job as already handled, so a
-    // page reload doesn't re-run the mark-read step (harmless — already-read
-    // entries stay read) and re-show its "Added to…" toast forever until the
-    // next batch starts. Per-browser only, which is fine here: it's purely a
-    // don't-repeat-yourself guard, not a source of truth (the job itself,
-    // and what's actually read, live server-side).
+    // Tells the server a finished job has been handled, so no later load (this browser or any other) re-runs its mark-read step and
+    // re-shows its "Added to…" toast. keepalive lets a sent request outlive a navigation.
     function _ytMarkBatchJobConsumed(jobId) {
       if (!jobId) return;
-      try { localStorage.setItem('lectio-yt-batch-consumed', jobId); } catch (_e) { /* best effort */ }
-    }
-
-    function _ytBatchJobAlreadyConsumed(jobId) {
-      if (!jobId) return false;
-      try { return localStorage.getItem('lectio-yt-batch-consumed') === jobId; } catch (_e) { return false; }
+      fetch('/api/youtube/playlists/add-batch/ack', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        keepalive: true,
+        body: JSON.stringify({ job_id: jobId }),
+      }).catch(() => { /* best effort: the worst case is one repeat toast */ });
     }
 
     // Resumes tracking a batch add that outlived the page that started it —
@@ -4432,7 +4429,7 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
         return;
       }
       if (!job || !job.ok || !job.job_id) return;
-      if (!job.running && (!job.ok_video_ids || !job.ok_video_ids.length || _ytBatchJobAlreadyConsumed(job.job_id))) return;
+      if (!job.running && (!job.ok_video_ids || !job.ok_video_ids.length || job.acknowledged)) return;
       const posts = Array.from(document.querySelectorAll('.post-item[data-post-video-id]'))
         .map((el) => ({
           feedUrl: el.getAttribute('data-post-feed-url'),
