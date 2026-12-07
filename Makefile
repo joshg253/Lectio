@@ -50,7 +50,7 @@ rebuild:
 		exit 1; \
 	fi
 	docker builder prune --max-used-space $(BUILD_CACHE_MAX) -f
-	docker compose build
+	docker compose build --build-arg APT_REFRESH=$$(date +%G-%V)
 	docker compose up -d
 
 # OSV-backed dependency scan. Mirrors the CI step; preview feature, so kept

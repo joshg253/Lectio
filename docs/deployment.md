@@ -12,6 +12,8 @@ A `Dockerfile` and `docker-compose.yml` are included for deployment behind a TLS
 2. `mkdir -p data && sudo chown -R 1000:1000 data` (the container runs as uid 1000).
 3. `docker compose up -d --build`.
 
+For later rebuilds use `make rebuild`: a plain `--build` reuses the cached layer of Debian updates.
+
 The compose file sets `LECTIO_HTTPS_ONLY=1` and routes `lectio.${BASE_URL}` through Traefik with HSTS/frameDeny/compress middleware.
 
 ## Backups
