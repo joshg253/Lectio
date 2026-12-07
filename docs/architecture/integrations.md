@@ -347,6 +347,8 @@ another rule's drops. `++` feed rules are never flagged.
   binding); `GET .../add-batch/status` reports `phase` (`checking_existing` →
   `adding` → `done`), `processed`/`total`, and running counts, polled every 900ms to
   drive a live-updating toast rather than a silent wait.
+  A page load resumes a job its own page lost; whichever client handles the finished job posts `.../add-batch/ack`, and the server-side
+  `acknowledged` flag (not browser storage) stops every other browser or machine from replaying the toast.
 
   **Auto-marks read on completion (2026-08-31)**, so a right-click -> Mark as read
   on the same selection isn't a required second step. The job also tracks
@@ -384,10 +386,9 @@ another rule's drops. `++` feed rules are never flagged.
     resumes the same live poller or runs the shared finished-job handler
     (`_ytHandleFinishedBatchJob`, extracted out of the poll loop for this reuse)
     directly. A post that isn't in the current view (a different folder) just can't be
-    matched and is left as-is — no worse than before this existed. A `localStorage`
-    flag (`lectio-yt-batch-consumed`, keyed by job id) stops a finished job from
-    re-showing its toast and re-running the (harmless but pointless) mark-read call on
-    every subsequent page load.
+    matched and is left as-is — no worse than before this existed. The job's
+    `acknowledged` flag (see above) stops a finished job from re-showing its toast and
+    re-running the (harmless but pointless) mark-read call on every subsequent page load.
 - **Save to Pinterest (per-user OAuth)** — an outbound-only integration: a per-entry
   **Pin** button saves an article to one of the user's boards. Pinterest has no
   write-without-OAuth path, so `services/pinterest_oauth.py` speaks the **API v5**

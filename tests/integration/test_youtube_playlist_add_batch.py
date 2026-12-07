@@ -253,3 +253,47 @@ def test_job_update_helper_merges_under_the_lock(env):
     job: dict = {"processed": 0}
     yt_routes._yt_playlist_job_update(job, {"processed": 1, "added": 1})
     assert job == {"processed": 1, "added": 1}
+
+
+# --- server-side acknowledgment, so another browser doesn't replay a handled job ---
+
+
+def _status() -> dict:
+    return json.loads(bytes(yt_routes.youtube_playlist_add_batch_status_route(job_id=None).body))
+
+
+def _ack(job_id: str) -> dict:
+    resp = asyncio.run(yt_routes.youtube_playlist_add_batch_ack_route(cast(Request, _FakeRequest({"job_id": job_id}))))
+    return json.loads(bytes(resp.body))
+
+
+def _finished_job(job_id: str = "job1", **extra) -> None:
+    yt_routes._yt_playlist_batch_job_state(create=True).update({"running": False, "done": True, "job_id": job_id, **extra})
+
+
+def test_acknowledged_job_is_reported_as_handled_to_every_client(env):
+    _finished_job()
+    assert not _status().get("acknowledged")
+    assert _ack("job1")["ok"]
+    assert _status()["acknowledged"] is True
+
+
+def test_ack_for_another_job_id_leaves_the_current_job_unhandled(env):
+    _finished_job()
+    _ack("older-job")
+    assert not _status().get("acknowledged")
+
+
+def test_ack_does_not_mark_a_running_job(env):
+    _finished_job(running=True, done=False)
+    _ack("job1")
+    assert not _status().get("acknowledged")
+
+
+def test_a_new_batch_starts_unacknowledged(env, monkeypatch):
+    _finished_job(acknowledged=True)
+    monkeypatch.setattr(yt_routes, "_run_yt_playlist_batch_add", lambda *args: None)
+    _call({"video_ids": ["v1"], "playlist_id": "PL1"})
+    assert _status()["acknowledged"] is False
+    # The stubbed worker never finishes the job; don't leave later tests "busy".
+    yt_routes._yt_playlist_batch_job_state(create=True)["running"] = False

@@ -21,12 +21,6 @@ Empty.
 
 **Do next** — small, concrete, decided.
 
-### Old YouTube bulk-add toast replays on another browser (2026-12-07)
-
-Opening the app on a different browser or machine shows a finished "Added X. Y already in the playlist." toast. The server keeps the last
-add-batch job, and the "already handled" mark is per-browser `localStorage` (`_ytResumeBatchJobOnLoad` in `static/js/app.js`). Record the
-acknowledgment server-side, or expire finished jobs.
-
 ### Page-topics drain thread can outlive its test database (2026-12-03)
 
 A full `make test` run warns of an unhandled `no such table: page_topics_queue` in a `services/page_topics.py` drain thread. Tests pass;

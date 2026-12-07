@@ -68,9 +68,9 @@ def test_resume_on_load_rebuilds_posts_from_the_dom_and_reuses_the_poller():
     block = APP_JS[idx : idx + 1800]
     assert "add-batch/status" in block
     # Nothing to resume: no job, or a finished job with nothing to mark and
-    # already handled once (job_id recorded consumed).
+    # already handled once (acknowledged on the server).
     assert "if (!job || !job.ok || !job.job_id) return;" in block
-    assert "_ytBatchJobAlreadyConsumed(job.job_id)" in block
+    assert "job.acknowledged" in block
     assert ".post-item[data-post-video-id]" in block
     assert "data-post-feed-url" in block
     assert "data-post-entry-id" in block
@@ -85,11 +85,12 @@ def test_resume_on_load_is_called_once_on_page_init_gated_on_the_yt_feature_flag
     assert "if (_ytAccountFeaturesEnabled) _ytResumeBatchJobOnLoad();" in APP_JS
 
 
-def test_consumed_tracking_is_per_job_id_via_local_storage():
+def test_consumed_tracking_is_server_side_not_per_browser():
+    """A per-browser mark made every other browser or machine replay the old toast on open."""
     idx = APP_JS.index("function _ytMarkBatchJobConsumed(jobId)")
     block = APP_JS[idx : idx + 700]
-    assert "localStorage.setItem('lectio-yt-batch-consumed', jobId)" in block
-    assert "localStorage.getItem('lectio-yt-batch-consumed') === jobId" in block
+    assert "/api/youtube/playlists/add-batch/ack" in block
+    assert "lectio-yt-batch-consumed" not in APP_JS
 
 
 def test_bulk_edit_tags_marks_read_only_entries_still_tagged_after_the_edit():

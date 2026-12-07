@@ -317,6 +317,7 @@ async def youtube_playlist_add_batch_route(request: Request):
                 "message": None,
                 "ok_video_ids": [],
                 "job_id": job_id,
+                "acknowledged": False,
             }
         )
 
@@ -352,6 +353,21 @@ def youtube_playlist_add_batch_status_route(job_id: str | None = Query(default=N
     if job_id and snapshot.get("job_id") != job_id:
         return JSONResponse({"ok": True, "running": False, "stale": True})
     return JSONResponse({"ok": True, **snapshot})
+
+
+@router.post("/api/youtube/playlists/add-batch/ack")
+async def youtube_playlist_add_batch_ack_route(request: Request):
+    """Record that a client has handled the finished job *job_id* (marked posts read, showed the toast).
+
+    Kept on the job rather than in the browser, so another browser or machine doesn't replay it on load."""
+    body = await request.json()
+    job_id = str(body.get("job_id") or "")
+    job = _yt_playlist_batch_job_state()
+    if job is not None:
+        with _yt_playlist_batch_jobs_lock:
+            if job_id and job.get("job_id") == job_id and not job.get("running"):
+                job["acknowledged"] = True
+    return JSONResponse({"ok": True})
 
 
 # Playlist duplicate cleaner (Settings -> Utilities). One job at a time per user, polled like the bulk add above.
