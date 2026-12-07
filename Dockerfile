@@ -7,7 +7,10 @@ ENV PYTHONUNBUFFERED=1 \
     UV_COMPILE_BYTECODE=1 \
     LECTIO_DATA_DIR=/data
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# The base image can lag Debian's security fixes. `make rebuild` changes APT_REFRESH weekly so this layer is not cached forever.
+ARG APT_REFRESH=0
+RUN export DEBIAN_FRONTEND=noninteractive \
+    && apt-get update && apt-get upgrade -y -o Dpkg::Options::=--force-confold && apt-get install -y --no-install-recommends \
         libxml2 \
         libxslt1.1 \
         libjpeg62-turbo \

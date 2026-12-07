@@ -21,6 +21,12 @@ Empty.
 
 **Do next** — small, concrete, decided.
 
+### Old YouTube bulk-add toast replays on another browser (2026-12-07)
+
+Opening the app on a different browser or machine shows a finished "Added X. Y already in the playlist." toast. The server keeps the last
+add-batch job, and the "already handled" mark is per-browser `localStorage` (`_ytResumeBatchJobOnLoad` in `static/js/app.js`). Record the
+acknowledgment server-side, or expire finished jobs.
+
 ### Page-topics drain thread can outlive its test database (2026-12-03)
 
 A full `make test` run warns of an unhandled `no such table: page_topics_queue` in a `services/page_topics.py` drain thread. Tests pass;
@@ -415,8 +421,6 @@ for the precedent) plus a paced walker. Worth a real plan before any code.
   `make rebuild`, or a digest pin bumped in the weekly sweep; both current 2026-09-30). The sibling containers (searxng, traefik, tailscale,
   browserless, redis, gluetun) run `:latest` from separate compose projects and were behind on 2026-09-30; pull and recreate by hand, which
   restarts the VPN, tailscale and traefik.
-- **Debian security updates in the image** — 2026-12-02: `libzstd1`, `login.defs` and `passwd` had `deb13u1` fixes that the current
-  `python:3.15-slim` digest lacks. Recheck next sweep; if still lagging, consider `apt-get upgrade` in the Dockerfile (needs cache busting).
 - **GReader routes don't check for a `None` service** — `routes/compat_greader.py` suppresses ty's `missing-union-attribute` on
   `greader_service`; check it (503) in one helper and drop the ignores.
 - **Unused `sqlalchemy` dependency** — declared in `pyproject.toml` but no module imports it; confirm and drop it.

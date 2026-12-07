@@ -5,6 +5,7 @@ Day-to-day commands (`make test`, `make rebuild`, the lint hook) are in the READ
 - **Rebuilding the container** — `make rebuild` prunes the BuildKit cache to a ceiling (`BUILD_CACHE_MAX`, 2GB), builds, and restarts.
   Capping the cache evicts only the old tail, so recent layers still make builds fast. The target refuses to run while a `docker compose
   exec` is in flight, because recreating the container kills a session mid-write.
+  The image applies Debian updates on top of the base image; `make rebuild` re-runs that layer once a week (`APT_REFRESH`).
 - **Scratch cleanup** — `make test` runs `make clear-scratch` first, and the local-verification workflow does the same before launching a
   dev server. On a host where `/tmp` is a small RAM-backed tmpfs, each full suite run leaves its per-test SQLite scratch behind; once
   `/tmp` fills, pytest reports mass failures that look like real regressions rather than an out-of-space error.
