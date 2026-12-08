@@ -185,6 +185,7 @@ from main import (
     get_setting,
     get_starred_archive_connection,
     get_tagged_entry_keys,
+    get_view_feed_urls,
     get_yt_folder_name,
     html_sanitize,
     invalidate_unread_counts_cache,
@@ -2172,9 +2173,8 @@ def mark_entries_range_read(
     normalized_query = normalize_search_query(q)
 
     with get_meta_connection() as conn:
-        feed_urls = get_folder_feed_urls(conn, folder_id)
+        filtered_feed_urls = get_view_feed_urls(conn, folder_id, list_feed_url, star_only)
 
-    filtered_feed_urls = filter_feed_urls(feed_urls, list_feed_url)
     # "Above/below" needs the anchor's position in the *whole* current view, so
     # the list must not be clipped to the default page (250) — a post past that
     # cutoff read as "not in the current view". _RANGE_READ_LIMIT is effectively
@@ -2313,8 +2313,7 @@ def mark_entries_older_than_read(
 ):
     normalized_tag = normalize_tag_value(tag)
     with get_meta_connection() as conn:
-        feed_urls = get_folder_feed_urls(conn, folder_id)
-    filtered_feed_urls = filter_feed_urls(feed_urls, list_feed_url)
+        filtered_feed_urls = get_view_feed_urls(conn, folder_id, list_feed_url, star_only)
 
     cutoff = datetime.now(timezone.utc) - timedelta(days=max_age_days)
     marked_count, undo_token = _mark_entries_as_read_for_view(

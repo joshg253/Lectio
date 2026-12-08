@@ -18870,6 +18870,19 @@ def view_kept_scope(kept: str | None) -> str:
     return "starred" if (kept or "").strip().lower() == "starred" else "kept"
 
 
+def get_view_feed_urls(conn: sqlite3.Connection, folder_id: int, list_feed_url: str | None, star_only: str | None) -> set[str]:
+    """The feeds a view's mark-read acts on, mirroring the home route's list: a Feeds view of a folder hides disabled feeds, and a
+    Saved view of the root or Uncategorized adds captured articles and kept-but-unsubscribed feeds.
+
+    star_only None means no view was posted (right-click "Mark as read"), which marks everything under what was clicked."""
+    feed_urls = filter_feed_urls(get_folder_feed_urls(conn, folder_id), list_feed_url)
+    if star_only is not None and not normalize_star_only(star_only) and not list_feed_url:
+        feed_urls = feed_urls - get_disabled_feed_urls(conn)
+    if normalize_star_only(star_only) and not list_feed_url and folder_id in (get_root_folder_id(conn), UNCATEGORIZED_FOLDER_ID):
+        feed_urls = feed_urls | get_kept_feed_urls(conn) | {saved_articles_service.SAVED_FEED_URL}
+    return feed_urls
+
+
 def _mark_entries_as_read_for_view(
     feed_urls: set[str],
     *,

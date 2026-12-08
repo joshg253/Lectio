@@ -18,14 +18,10 @@ None open.
 
 ## Tier 2 — small, decided fixes
 
-### Mark-read in Saved views skips captured articles (2026-12-08)
+### Right-click "Mark as read" in the Saved tree marks the whole folder (2026-12-08)
 
-`get_folder_feed_urls` leaves out the Saved Articles feed, and the mark-read routes use it as is, so the menu in the Inbox or Saved root
-never marks captured articles although the list dims them, and "Read above/below" can't anchor on one. Widen the scope there the way
-`_resolve_view_posts` does.
-
-The sidebar's right-click "Mark as read" on a feed or folder carries the `tag` chip but not the feed-tag chip; decide whether either
-should apply.
+It posts only the folder or feed, so it also marks posts that were never starred or tagged. Decide: mark only the saved posts there
+(post `star_only=1`), or keep it.
 
 ### Wide video and tables can overflow Readability mode (2026-12-02)
 
