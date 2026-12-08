@@ -8293,6 +8293,8 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
           setMenuItemVisible(deleteFolderButton, false);
           setMenuItemVisible(youtubeSyncButton, false);
           setMenuItemVisible(disableFeedButton, false);
+          for (const item of [folderRemoveStarsButton, folderRemoveTagsButton, refetchScopeButton]) setMenuItemVisible(item, false);
+          resetRefetchScopeDatePicker(false);
           hideFolderSubmenu();
           showContextMenu(event);
           return;
@@ -8331,6 +8333,19 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
           `.feed-link[data-folder-id="${CSS.escape(_ytFid)}"][data-feed-url*="youtube.com/feeds/videos.xml"]`));
         const isYouTubeFolder = _hasYtFeed || (!!_ytFolderName && contextFolderName === _ytFolderName);
         setMenuItemVisible(youtubeSyncButton, isYouTubeFolder);
+        // The Saved tab, Inbox and All carry the root folder's id but are not folders: nothing there to edit.
+        if (folderLink.matches('.saved-item, .saved-all-item, .saved-inbox-item')) {
+          for (const item of [addFeedButton, folderPropertiesButton, renameFolderButton, deleteFolderButton]) {
+            setMenuItemVisible(item, false);
+          }
+        }
+        // These act on the folder id, so from the Inbox row they would reach all of Saved, not just the Inbox.
+        if (folderLink.classList.contains('saved-inbox-item')) {
+          setMenuItemVisible(folderRemoveStarsButton, false);
+          setMenuItemVisible(folderRemoveTagsButton, false);
+          setMenuItemVisible(refetchScopeButton, refetchRunning);
+          resetRefetchScopeDatePicker(false);
+        }
         if (isYouTubeFolder && youtubeSyncButton) {
           youtubeSyncButton.title = youtubeSyncLastAt
             ? `Last sync: ${youtubeSyncLastAt}\n${youtubeSyncLastResult}`
@@ -8345,7 +8360,7 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
       // and the derived virtual "Uncategorized" folder, which have no editable
       // properties.
       folderLink.addEventListener('dblclick', (event) => {
-        if (folderLink.classList.contains('root-item') || folderLink.hasAttribute('data-virtual')) {
+        if (folderLink.matches('.root-item, .saved-item, .saved-all-item, .saved-inbox-item') || folderLink.hasAttribute('data-virtual')) {
           return;
         }
         const fid = folderLink.getAttribute('data-folder-id');
@@ -8391,6 +8406,8 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
         setMenuItemVisible(deleteFolderButton, false);
         setMenuItemVisible(youtubeSyncButton, false);
         setMenuItemVisible(disableFeedButton, true);
+        setMenuItemVisible(folderRemoveStarsButton, false);
+        setMenuItemVisible(folderRemoveTagsButton, false);
         {
           const inSaved = !!document.querySelector('nav.tree.saved-mode');
           setMenuItemVisible(refetchScopeButton, inSaved);
@@ -8444,6 +8461,8 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
       setMenuItemVisible(deleteFolderButton, false);
       setMenuItemVisible(youtubeSyncButton, false);
       setMenuItemVisible(disableFeedButton, true);
+      setMenuItemVisible(folderRemoveStarsButton, false);
+      setMenuItemVisible(folderRemoveTagsButton, false);
       {
         const inSaved = !!document.querySelector('nav.tree.saved-mode');
         setMenuItemVisible(refetchScopeButton, inSaved);
@@ -10562,12 +10581,19 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
           headers,
           body: body.toString(),
         });
+        // An expired session redirects to the login page, which fetch follows to a 200.
+        if (resp.redirected) throw new Error('you are signed out');
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = await resp.json();
         if (data && data.undo_token && data.marked > 0) {
           showUndoMarkReadToast(data.marked, data.undo_token);
         }
-      } catch (_err) {
-        // Network error — UI already updated optimistically, silently ignore.
+      } catch (err) {
+        // The rows were dimmed ahead of the reply, so reload to show what is really read.
+        window.alert('Mark as read failed: ' + (err.message || err));
+        // fetch throws TypeError when the server was not reached; reloading then would trade the app for an offline page.
+        if (!(err instanceof TypeError)) window.location.reload();
+        return;
       }
       // After any bulk mark-read, refresh sidebar counts from the server so that
       // off-screen entries (not in the current post list) are reflected correctly.

@@ -15556,6 +15556,9 @@ def merge_orphan_saved_entries(
                 "feed_title": orphan["feed_title"],
                 "feed_icon_url": None,
                 "manual_tags": orphan.get("manual_tags") or [],
+                # Same two fields live rows carry: the post list's tag icon and the "tagged:" view filter read these.
+                "has_tags": bool(orphan.get("manual_tags")),
+                "applied_tags": sorted({str(t).strip().lower() for t in orphan.get("manual_tags") or []}),
                 "kept": True,
                 "read": True,
                 "saved": bool(orphan.get("is_starred")),

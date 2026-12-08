@@ -201,3 +201,12 @@ def test_row_saved_and_tags_come_from_the_orphan_not_hardcoded(monkeypatch):
     assert by_id["e1"]["manual_tags"] == []
     assert by_id["e2"]["saved"] is False
     assert by_id["e2"]["manual_tags"] == ["c++"]
+
+
+def test_orphan_rows_carry_their_tag_state(monkeypatch):
+    # The post list lights the tag icon from has_tags and filters "tagged:" on applied_tags; orphan rows set neither.
+    monkeypatch.setattr(main.starred_archive_service, "get_orphan_saved_entries", lambda live, terms=None, **kw: _orphans())
+    out = main.merge_orphan_saved_entries([], live_feed_urls=set(), sort_by="post", sort_dir="desc", limit=50)
+    rows = {p["id"]: p for p in out}
+    assert (rows["e2"]["has_tags"], rows["e2"]["applied_tags"], rows["e2"]["saved"]) == (True, ["c++"], False)
+    assert (rows["e1"]["has_tags"], rows["e1"]["applied_tags"], rows["e1"]["saved"]) == (False, [], True)

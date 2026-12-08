@@ -4179,8 +4179,13 @@ nav.tree.saved-folders-collapsed .tags-tree-block:not(.is-collapsed) .tags-tree-
 }
 .audio-feed-suggestion-btn:hover { filter: brightness(1.08); }
 
-.entry-content table {
+.entry-content table,
+.entry-readability-content table {
   max-width: 100%;
+}
+
+.entry-readability-content {
+  overflow-x: clip;
 }
 
 /* devblogs.microsoft.com (Old New Thing) marks its assembly/code-diff tables
@@ -4638,7 +4643,8 @@ nav.tree.saved-folders-collapsed .tags-tree-block:not(.is-collapsed) .tags-tree-
   margin: 0;
   max-width: none;
 }
-.entry-content video {
+.entry-content video,
+.entry-readability-content video {
   /* width="..." HTML attribute can override max-width; use width:100% to
      ensure the video fills the column and never causes a horizontal scrollbar */
   width: 100%;
@@ -7542,6 +7548,22 @@ mark.highlight-mark {
   border: 1px solid var(--border, #d0d0d0);
   border-radius: 3px;
   white-space: nowrap;
+}
+
+/* The size box sits at the row's right edge; a long feed name is cut off where it reaches the box. */
+.post-meta .post-size-badge {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.post-meta:has(.post-size-badge) .post-feed {
+  flex: 0 1 auto;
+  overflow: hidden;
+}
+
+/* The row clips, so draw the link's focus ring inside it. */
+.post-meta:has(.post-size-badge) .feed-name:focus-visible {
+  outline-offset: -2px;
 }
 
 /* The destructive choice, set apart from the three that keep something. */

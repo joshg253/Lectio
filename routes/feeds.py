@@ -424,10 +424,11 @@ def create_folder(name: str = Form(...)):
 @router.post("/folders/rename")
 def rename_folder_route(folder_id: int = Form(...), name: str = Form(...)):
     with get_meta_connection() as conn:
-        conn.execute(
-            "UPDATE folders SET name = ? WHERE id = ?",
-            (name.strip(), folder_id),
-        )
+        if folder_id != get_root_folder_id(conn):
+            conn.execute(
+                "UPDATE folders SET name = ? WHERE id = ?",
+                (name.strip(), folder_id),
+            )
     invalidate_meta_structure_cache()
     return RedirectResponse(url=local_url(f"/?folder_id={folder_id}"), status_code=303)
 

@@ -62,6 +62,8 @@ Mark as read also leaves alone posts that arrived after the list was rendered: t
 `data-view-loaded-at`, epoch seconds) and the server skips any entry whose `added` is later, whatever its post date. Older posts the view
 has not scrolled in yet are still marked; a post that came in while the page sat open was never in front of the user. Every mark-read path sends it (`submitMarkReadAsync`),
 including the right-click menus. A row paged in after the stamp whose `added` is later is dimmed optimistically but left unread by the server.
+Because rows are dimmed before the reply, a failed request alerts and reloads the page (alert only when the server was not
+reached: an offline reload would lose the app).
 
 **The filter owns its own class.** `post-item-filtered`, never
 `post-item-hidden` — the latter belongs to the scroll-chunking reveal, and "move
@@ -1151,6 +1153,9 @@ destructive for the post menu; the destructive items always come last). Most ite
 so dividers can't be static: `tidyMenuGroups` (app.js, called from `positionMenuInViewport` each time a menu opens) hides a group whose
 items are all hidden and leaves the first visible group without a top border. Items stay addressed by id, so adding one means putting it
 in the right group, nothing more. The root menu has three items and no groups.
+
+The Saved tab, Inbox and All rows carry the root folder's id but are not folders, so the folder-editing items are hidden there. The Inbox
+row also hides "Remove stars", "Remove tags" and "Re-fetch all": they act on the folder id and would reach all of Saved.
 
 ## "Add link to Note" — append with the cursor ready, not a silent write
 

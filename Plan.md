@@ -14,29 +14,9 @@ Last reprioritized 2026-12-08. Within a tier, items are listed in the order to p
 
 ## Tier 1 — bugs worth doing first
 
-### Saved articles from unsubscribed feeds show unlit tag/star icons (2026-12-08)
-
-In a Saved view of one kept-but-unsubscribed feed, the tag icon (and maybe the star) is not lit although the article is saved. Reproduce and
-check both icons.
+None open.
 
 ## Tier 2 — small, decided fixes
-
-### Right-align the saved-size box on post cards (2026-12-08)
-
-In Saved sorted by size, put the size box at the right edge of its row; a long feed title is cut off where it reaches the box.
-
-### Saved tab and Saved tree rows open the full folder menu (2026-12-08)
-
-Right-clicking the Saved tab, Inbox or All offers Rename, Delete folder, Folder properties and Add feed against the root folder. Hide the
-folder-editing items there; check what the server does with them for the root.
-
-### A failed bulk mark-read leaves posts looking read (2026-12-08)
-
-`submitMarkReadAsync` dims posts before the POST and ignores errors. On a network error or non-OK reply, say so and reload the list.
-
-### Wide video and tables can overflow Readability mode (2026-12-02)
-
-`.entry-readability-content` lacks the `video { width: 100% }` rule and horizontal clipping that `.entry-content` has.
 
 ### Other feed parses ignore the response headers (2026-12-03)
 
