@@ -18,6 +18,11 @@ None open.
 
 ## Tier 2 — small, decided fixes
 
+### "Cancel batch re-fetch" does not cancel (2026-12-08)
+
+While a batch runs, the folder and feed menu item reads "Cancel batch re-fetch", but its click handler previews and queues another batch.
+Decide between cancelling and queueing there (the pill can already cancel), then make label and action agree.
+
 ### Other feed parses ignore the response headers (2026-12-03)
 
 `LeadImageService._fetch_feed_media_thumbnails` and `escalation_reprobe.probe_direct` call `feedparser.parse` on a fetched body without

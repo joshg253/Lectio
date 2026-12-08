@@ -62,8 +62,8 @@ Mark as read also leaves alone posts that arrived after the list was rendered: t
 `data-view-loaded-at`, epoch seconds) and the server skips any entry whose `added` is later, whatever its post date. Older posts the view
 has not scrolled in yet are still marked; a post that came in while the page sat open was never in front of the user. Every mark-read path sends it (`submitMarkReadAsync`),
 including the right-click menus. A row paged in after the stamp whose `added` is later is dimmed optimistically but left unread by the server.
-Because rows are dimmed before the reply, a failed request alerts and reloads the page (alert only when the server was not
-reached: an offline reload would lose the app).
+Because rows are dimmed before the reply, a failed request alerts and reloads the page (when no reply arrived it only alerts and
+refreshes the sidebar counts: an offline reload would lose the app).
 
 **The filter owns its own class.** `post-item-filtered`, never
 `post-item-hidden` — the latter belongs to the scroll-chunking reveal, and "move

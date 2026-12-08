@@ -8343,7 +8343,7 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
         if (folderLink.classList.contains('saved-inbox-item')) {
           setMenuItemVisible(folderRemoveStarsButton, false);
           setMenuItemVisible(folderRemoveTagsButton, false);
-          setMenuItemVisible(refetchScopeButton, refetchRunning);
+          setMenuItemVisible(refetchScopeButton, false);
           resetRefetchScopeDatePicker(false);
         }
         if (isYouTubeFolder && youtubeSyncButton) {
@@ -10590,10 +10590,13 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
         }
       } catch (err) {
         // The rows were dimmed ahead of the reply, so reload to show what is really read.
-        window.alert('Mark as read failed: ' + (err.message || err));
-        // fetch throws TypeError when the server was not reached; reloading then would trade the app for an offline page.
-        if (!(err instanceof TypeError)) window.location.reload();
-        return;
+        const unreached = err instanceof TypeError;
+        window.alert('Mark as read failed: ' + (err.message || err) + (unreached ? '. Reload later to see what is really read.' : ''));
+        // fetch throws TypeError when no reply arrived; reloading then could trade the app for an offline page.
+        if (!unreached) {
+          window.location.reload();
+          return;
+        }
       }
       // After any bulk mark-read, refresh sidebar counts from the server so that
       // off-screen entries (not in the current post list) are reflected correctly.
