@@ -23,6 +23,10 @@ None open.
 Right-clicking the Saved tab, Inbox or All offers Rename, Delete folder, Folder properties and Add feed against the root folder. Hide the
 folder-editing items there; check what the server does with them for the root.
 
+### A failed bulk mark-read leaves posts looking read (2026-12-08)
+
+`submitMarkReadAsync` dims posts before the POST and ignores errors. On a network error or non-OK reply, say so and reload the list.
+
 ### Wide video and tables can overflow Readability mode (2026-12-02)
 
 `.entry-readability-content` lacks the `video { width: 100% }` rule and horizontal clipping that `.entry-content` has.
