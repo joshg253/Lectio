@@ -497,7 +497,7 @@ def test_mark_range_read_in_inbox_defaults_to_star_date_order(configured):
 
 @pytest.mark.parametrize("form_id", ["context-mark-read-folder-form", "context-mark-read-feed-form"])
 def test_sidebar_mark_read_forms_carry_no_view_filter(form_id):
-    """Right-click "Mark as read" marks whatever was clicked, whatever the open view is filtered to."""
+    """Right-click "Mark as read" marks whatever was clicked, whatever the open view is filtered to (in Saved, JS adds ``star_only``)."""
     template = (Path(main.__file__).parent / "templates" / "index.html").read_text()
     form = template.split(f'<form id="{form_id}"', 1)[1].split("</form>", 1)[0]
     assert set(re.findall(r'name="([^"]+)"', form)) <= {"folder_id", "feed_url", "list_feed_url"}
@@ -584,3 +584,14 @@ def test_folder_mark_read_and_disabled_feeds(configured, star_only, marked):
     with TestClient(_folder_app()) as client:
         client.post("/folders/mark-read", data=data, headers=_ASYNC_HEADER)
     assert _is_read(FEED_A, "hidden") is marked
+
+
+@pytest.mark.parametrize("make_app,path,extra", _SCOPED_ACTIONS[:2], ids=["folder", "feed"])
+def test_saved_mark_read_takes_starred_and_tagged_posts_only(configured, make_app, path, extra):
+    """What right-click posts in the Saved tree (``star_only`` alone)."""
+    _seed_feed_tag_and_inbox_entries()
+
+    with TestClient(make_app()) as client:
+        r = client.post(path, data={"folder_id": str(UNCAT), "star_only": "1", **extra}, headers=_ASYNC_HEADER)
+    assert r.status_code == 200
+    assert _read_ids() == {"starred", "tagged"}

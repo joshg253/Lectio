@@ -34,7 +34,8 @@ The menu and "Read above/below" also post the feed-tag chip (`feed_tag`) and the
 In a Saved view of the root or Uncategorized the scope also takes in captured articles and kept-but-unsubscribed feeds
 (`get_view_feed_urls`), as the list does.
 Every right-click "Mark as read" on a feed or folder (sidebar or post list) is the exception: it marks what was clicked and ignores
-the view's filters, though posts that arrived after the page rendered still stay unread.
+the view's filters, though posts that arrived after the page rendered still stay unread. In Saved (the tab and the tree) it marks only saved posts (starred or
+tagged; the Inbox row: starred), posting `star_only` from `applyContextMarkScope`.
 
 **Terms.** Every word must match (any order, substring of title/link/feed); `"a phrase"` in quotes must match contiguously, and
 `!word` / `!"a phrase"` excludes. A bare `tag:` or `!` while typing is skipped so the list doesn't blank mid-keystroke.

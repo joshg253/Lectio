@@ -18,10 +18,10 @@ None open.
 
 ## Tier 2 — small, decided fixes
 
-### Right-click "Mark as read" in the Saved tree marks the whole folder (2026-12-08)
+### Saved tab and Saved tree rows open the full folder menu (2026-12-08)
 
-It posts only the folder or feed, so it also marks posts that were never starred or tagged. Decide: mark only the saved posts there
-(post `star_only=1`), or keep it.
+Right-clicking the Saved tab, Inbox or All offers Rename, Delete folder, Folder properties and Add feed against the root folder. Hide the
+folder-editing items there; check what the server does with them for the root.
 
 ### Wide video and tables can overflow Readability mode (2026-12-02)
 
@@ -57,7 +57,7 @@ drain or stop the thread in the owning fixture.
 `static/js/app.js` has no tests. Use pytest with Playwright (already a dev dependency, no Node toolchain): a fixture that starts a seeded
 app on a free port, its own `make` target and CI job (needs a Chromium install). Only behavior that loses data or changes read state;
 layout stays a manual screenshot check. First tests: Settings Save before the form loads, mark-read scope after in-app navigation,
-"Read above/below" in the Inbox.
+"Read above/below" in the Inbox, right-click mark-read in Saved.
 
 ### Inline SVG in feed content is mangled at ingest
 

@@ -18874,7 +18874,7 @@ def get_view_feed_urls(conn: sqlite3.Connection, folder_id: int, list_feed_url: 
     """The feeds a view's mark-read acts on, mirroring the home route's list: a Feeds view of a folder hides disabled feeds, and a
     Saved view of the root or Uncategorized adds captured articles and kept-but-unsubscribed feeds.
 
-    star_only None means no view was posted (right-click "Mark as read"), which marks everything under what was clicked."""
+    star_only None means no view was posted (right-click "Mark as read" in Feeds), which marks everything under what was clicked."""
     feed_urls = filter_feed_urls(get_folder_feed_urls(conn, folder_id), list_feed_url)
     if star_only is not None and not normalize_star_only(star_only) and not list_feed_url:
         feed_urls = feed_urls - get_disabled_feed_urls(conn)
