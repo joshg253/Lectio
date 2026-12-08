@@ -18865,6 +18865,11 @@ def mark_feeds_as_read(feed_urls: set[str]) -> tuple[int, str | None]:
     return len(to_sync), when
 
 
+def view_kept_scope(kept: str | None) -> str:
+    """list_entries_for_feeds' kept_scope for a view's ``kept`` param: "starred" is the Inbox."""
+    return "starred" if (kept or "").strip().lower() == "starred" else "kept"
+
+
 def _mark_entries_as_read_for_view(
     feed_urls: set[str],
     *,
@@ -18877,6 +18882,8 @@ def _mark_entries_as_read_for_view(
     post_filter: Callable[[dict], bool] | None = None,
     loaded_before: float | None = None,
     search_query: str | None = None,
+    feed_tag: str | None = None,
+    kept: str | None = None,
 ) -> tuple[int, str | None]:
     """Mark as read only the entries the current filtered view actually shows —
     tag, star_only, read_filter, and every hide_* display preference
@@ -18905,6 +18912,8 @@ def _mark_entries_as_read_for_view(
     arrived while the list sat open was never in front of the user, so a blanket mark-read must not swallow it.
 
     search_query is the view's server-side search (the topbar box / DA artist link): only its matches are marked.
+
+    feed_tag is the view's feed-tag chip; kept="starred" is the Inbox (stars only, not the whole kept set).
     """
     if not feed_urls:
         return 0, None
@@ -18925,6 +18934,8 @@ def _mark_entries_as_read_for_view(
             read_filter=read_filter or "all",
             star_only=normalize_star_only(star_only),
             selected_tag=tag,
+            selected_feed_tag=feed_tag,
+            kept_scope=view_kept_scope(kept),
             search_query=search_query,
             enrich=post_filter is not None,
         )
