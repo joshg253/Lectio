@@ -14,9 +14,16 @@ Last reprioritized 2026-12-08. Within a tier, items are listed in the order to p
 
 ## Tier 1 — bugs worth doing first
 
-None open.
+### Saved articles from unsubscribed feeds show unlit tag/star icons (2026-12-08)
+
+In a Saved view of one kept-but-unsubscribed feed, the tag icon (and maybe the star) is not lit although the article is saved. Reproduce and
+check both icons.
 
 ## Tier 2 — small, decided fixes
+
+### Right-align the saved-size box on post cards (2026-12-08)
+
+In Saved sorted by size, put the size box at the right edge of its row; a long feed title is cut off where it reaches the box.
 
 ### Saved tab and Saved tree rows open the full folder menu (2026-12-08)
 
