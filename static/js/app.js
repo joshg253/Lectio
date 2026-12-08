@@ -3463,6 +3463,21 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
     let contextFolderName = '';
     let contextFolderDepth = 0;
     let contextTargetType = 'folder';
+    let contextFolderRow = null;  // the right-clicked row; the Saved tab and tree mark only saved posts
+
+    // A mark-read from Saved posts star_only, so only saved posts are marked (the Inbox row: stars only). From Feeds it posts
+    // neither, and everything under what was clicked is marked.
+    function applyContextMarkScope(form, saved, inbox) {
+      for (const [name, value] of [['star_only', saved ? '1' : ''], ['kept', inbox ? 'starred' : '']]) {
+        let input = form.querySelector(`input[name="${name}"]`);
+        if (!value) { input?.remove(); continue; }
+        if (!input) {
+          input = Object.assign(document.createElement('input'), { type: 'hidden', name });
+          form.appendChild(input);
+        }
+        input.value = value;
+      }
+    }
     let contextPostFeedUrl = null;
     let contextPostEntryId = null;
     let contextPostRead = false;
@@ -8250,6 +8265,7 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
         event.stopPropagation();
 
         contextFolderId = folderLink.getAttribute('data-folder-id');
+        contextFolderRow = folderLink;
         contextFeedUrl = null;
         contextFolderName = folderLink.getAttribute('data-folder-name') || 'folder';
         contextFolderDepth = Number(folderLink.getAttribute('data-folder-depth') || '0');
@@ -10246,6 +10262,7 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
       markReadFeedFolderIdInput.value = folderId;
       markReadFeedUrlInput.value = feedUrl;
       markReadListFeedUrlInput.value = feedUrl;
+      applyContextMarkScope(markReadFeedForm, !!document.querySelector('nav.tree.saved-mode'), false);
       hideAllContextMenus();
       submitMarkReadAsync(markReadFeedForm, feedUrl);
     });
@@ -11992,8 +12009,11 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
         markReadFeedFolderIdInput.value = contextFolderId;
         markReadFeedUrlInput.value = contextFeedUrl;
         markReadListFeedUrlInput.value = contextFeedUrl;
+        const savedFeed = !!document.querySelector('nav.tree.saved-mode');
+        applyContextMarkScope(markReadFeedForm, savedFeed, false);
         hideContextMenu();
         submitMarkReadAsync(markReadFeedForm, contextFeedUrl);
+        if (savedFeed) return;  // only saved posts were marked: leave the unread badges to the server refresh
         // Zero any remaining feed badge (covers off-screen unread posts)
         const _feedLink = contextFeedUrl
           ? document.querySelector(`.feed-link[data-feed-url="${CSS.escape(contextFeedUrl)}"]`)
@@ -12025,6 +12045,9 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
       }
 
       markReadFolderIdInput.value = contextFolderId;
+      const savedRow = !!contextFolderRow?.matches('.saved-folder-item, .saved-item');  // the Saved tree and the Saved tab
+      const inboxRow = !!contextFolderRow?.classList.contains('saved-inbox-item');
+      applyContextMarkScope(markReadFolderForm, savedRow, inboxRow);
       hideContextMenu();
       const isRootFolder = !!document.querySelector(`.root-item[data-folder-id="${CSS.escape(contextFolderId)}"]`);
       let folderFeedFilter = isRootFolder ? null : new Set(
@@ -12045,9 +12068,16 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
           && !new URLSearchParams(window.location.search).get('feed_url');
         if (viewingThisFolder) folderFeedFilter = null;
       }
+      if (savedRow) {
+        const view = new URLSearchParams(window.location.search);
+        // A Saved row leaves unsaved posts unread, and the Inbox row stars only: dim nothing unless that is what's on screen.
+        if (!document.querySelector('nav.tree.saved-mode') || (inboxRow && view.get('kept') !== 'starred')) folderFeedFilter = new Set();
+        // Saved folders also hold captured articles, which have no sidebar feed link: dim the whole list when it is this folder's.
+        else if (view.get('folder_id') === String(contextFolderId) && !view.get('feed_url')) folderFeedFilter = null;
+      }
       submitMarkReadAsync(markReadFolderForm, folderFeedFilter);
-      // Zero any remaining sidebar counts (covers off-screen unread posts)
-      clearFolderBadges(contextFolderId, isRootFolder);
+      // Zero any remaining sidebar counts (covers off-screen unread posts); a Saved row leaves unsaved posts unread.
+      if (!savedRow) clearFolderBadges(contextFolderId, isRootFolder);
     });
 
     let _folderSubmenuCloseTimer = null;
