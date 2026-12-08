@@ -382,3 +382,112 @@ def test_older_than_and_newer_than_unread_respect_search_query(configured):
     with main.get_reader() as reader:
         assert not reader.get_entry((FEED_A, "hit-new")).read
         assert reader.get_entry((FEED_A, "miss-new")).read
+
+
+def _seed_feed_tag_and_inbox_entries():
+    """Three posts: "starred" (starred, feed-tagged "gadgets"), "tagged" (manually tagged only), "plain" (neither)."""
+    with main.get_reader() as reader:
+        reader.add_feed(FEED_A, allow_invalid_url=True, exist_ok=True)
+        for entry_id in ("starred", "tagged", "plain"):
+            _seed_entry(reader, feed_url=FEED_A, entry_id=entry_id)
+    main.set_manual_tags_for_entry(FEED_A, "tagged", "widgets")
+    main.feed_tag_service.record_entry_tags(FEED_A, [("starred", ["Gadgets"])])
+    with main.get_meta_connection() as conn:
+        conn.execute("INSERT INTO saved_entries (feed_url, entry_id) VALUES (?, ?)", (FEED_A, "starred"))
+        conn.commit()
+
+
+def _read_ids() -> set[str]:
+    with main.get_reader() as reader:
+        return {entry.id for entry in reader.get_entries(feed=FEED_A, read=True)}
+
+
+_SCOPED_ACTIONS = [
+    (_folder_app, "/folders/mark-read", {}),
+    (_feed_app, "/feeds/mark-read", {"feed_url": FEED_A}),
+    (_older_than_app, "/entries/mark-older-than-read", {"max_age_days": "1"}),
+]
+_SCOPES = [{"feed_tag": "gadgets"}, {"star_only": "1", "kept": "starred"}]
+
+
+@pytest.mark.parametrize("scope", _SCOPES, ids=["feed-tag", "inbox"])
+@pytest.mark.parametrize("make_app,path,extra", _SCOPED_ACTIONS, ids=["folder", "feed", "older-than"])
+def test_mark_read_respects_feed_tag_and_inbox_scope(configured, make_app, path, extra, scope):
+    _seed_feed_tag_and_inbox_entries()
+
+    with TestClient(make_app()) as client:
+        r = client.post(path, data={"folder_id": str(UNCAT), **extra, **scope}, headers=_ASYNC_HEADER)
+    assert r.status_code == 200
+    assert _read_ids() == {"starred"}
+
+
+def test_mark_newer_than_unread_respects_feed_tag(configured):
+    """Kept posts are never un-marked and only the starred post carries the feed tag, so nothing changes. (The Inbox needs no case:
+    everything in it is kept.)"""
+    _seed_feed_tag_and_inbox_entries()
+    with main.get_reader() as reader:
+        for entry_id in ("tagged", "plain"):
+            reader.mark_entry_as_read((FEED_A, entry_id))
+    app = FastAPI()
+    app.post("/entries/mark-newer-than-unread")(routes.entries.mark_entries_newer_than_unread)
+
+    with TestClient(app) as client:
+        r = client.post(
+            "/entries/mark-newer-than-unread",
+            data={"folder_id": str(UNCAT), "min_age_days": "100000", "feed_tag": "gadgets"},
+            headers={"X-Requested-With": "lectio-mark-read"},
+        )
+    assert r.status_code == 200
+    assert _read_ids() == {"tagged", "plain"}
+
+
+@pytest.mark.parametrize("scope", _SCOPES, ids=["feed-tag", "inbox"])
+def test_mark_range_read_respects_feed_tag_and_inbox_scope(configured, scope):
+    """Only the anchor is in view under either scope, so there is nothing above or below it to mark."""
+    _seed_feed_tag_and_inbox_entries()
+    app = FastAPI()
+    app.post("/entries/mark-range-read")(routes.entries.mark_entries_range_read)
+
+    with TestClient(app) as client:
+        for direction in ("above", "below"):
+            r = client.post(
+                "/entries/mark-range-read",
+                data={"folder_id": str(UNCAT), "feed_url": FEED_A, "entry_id": "starred", "direction": direction, **scope},
+                headers={"X-Requested-With": "lectio-post-range-read"},
+            )
+            assert r.status_code == 200
+    assert _read_ids() == set()
+
+
+def test_mark_range_read_in_inbox_defaults_to_star_date_order(configured):
+    """The Inbox link carries no sort, and the list opens newest-starred first: "above" must follow that order."""
+    with main.get_reader() as reader:
+        reader.add_feed(FEED_A, allow_invalid_url=True, exist_ok=True)
+        for day, entry_id in enumerate(("p1", "p2", "p3"), start=1):
+            _seed_entry(reader, feed_url=FEED_A, entry_id=entry_id, published=datetime(2026, 1, day, tzinfo=timezone.utc))
+    with main.get_meta_connection() as conn:
+        # On screen: p2, p3, p1.
+        for entry_id, day in (("p2", 3), ("p3", 2), ("p1", 1)):
+            conn.execute(
+                "INSERT INTO saved_entries (feed_url, entry_id, saved_at) VALUES (?, ?, ?)",
+                (FEED_A, entry_id, f"2026-02-0{day} 00:00:00"),
+            )
+        conn.commit()
+    app = FastAPI()
+    app.post("/entries/mark-range-read")(routes.entries.mark_entries_range_read)
+
+    with TestClient(app) as client:
+        r = client.post(
+            "/entries/mark-range-read",
+            data={
+                "folder_id": str(UNCAT),
+                "feed_url": FEED_A,
+                "entry_id": "p3",
+                "direction": "above",
+                "star_only": "1",
+                "kept": "starred",
+            },
+            headers={"X-Requested-With": "lectio-post-range-read"},
+        )
+    assert r.status_code == 200
+    assert _read_ids() == {"p2"}

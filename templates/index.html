@@ -702,6 +702,8 @@
                   <input type="hidden" name="sort_dir" value="{{ selected_sort_dir }}" />
                   <input type="hidden" name="read_filter" value="{{ selected_read_filter }}" />
                   <input type="hidden" name="star_only" value="{{ 1 if selected_star_only else 0 }}" />
+                  {% if selected_feed_tag %}<input type="hidden" name="feed_tag" value="{{ selected_feed_tag }}" />{% endif %}
+                  {% if inbox_view %}<input type="hidden" name="kept" value="starred" />{% endif %}
                   <input type="hidden" name="resume_read_filter" value="{{ selected_resume_read_filter }}" />
                   <button type="submit" class="mark-read-action" role="menuitem">
                     <span class="material-symbols-rounded mark-read-action-icon" aria-hidden="true">rss_feed</span>
@@ -717,6 +719,8 @@
                   <input type="hidden" name="sort_dir" value="{{ selected_sort_dir }}" />
                   <input type="hidden" name="read_filter" value="{{ selected_read_filter }}" />
                   <input type="hidden" name="star_only" value="{{ 1 if selected_star_only else 0 }}" />
+                  {% if selected_feed_tag %}<input type="hidden" name="feed_tag" value="{{ selected_feed_tag }}" />{% endif %}
+                  {% if inbox_view %}<input type="hidden" name="kept" value="starred" />{% endif %}
                   <input type="hidden" name="resume_read_filter" value="{{ selected_resume_read_filter }}" />
                   <button type="submit" class="mark-read-action" role="menuitem">
                     <span class="material-symbols-rounded mark-read-action-icon" aria-hidden="true">folder</span>
@@ -738,6 +742,8 @@
                   <input type="hidden" name="sort_dir" value="{{ selected_sort_dir }}" />
                   <input type="hidden" name="read_filter" value="{{ selected_read_filter }}" />
                   <input type="hidden" name="star_only" value="{{ 1 if selected_star_only else 0 }}" />
+                  {% if selected_feed_tag %}<input type="hidden" name="feed_tag" value="{{ selected_feed_tag }}" />{% endif %}
+                  {% if inbox_view %}<input type="hidden" name="kept" value="starred" />{% endif %}
                   <input type="hidden" name="resume_read_filter" value="{{ selected_resume_read_filter }}" />
                   <button type="submit" class="mark-read-action" role="menuitem">
                     <span class="material-symbols-rounded mark-read-action-icon" aria-hidden="true">history</span>
@@ -767,6 +773,8 @@
                   <input type="hidden" name="sort_dir" value="{{ selected_sort_dir }}" />
                   <input type="hidden" name="read_filter" value="{{ selected_read_filter }}" />
                   <input type="hidden" name="star_only" value="{{ 1 if selected_star_only else 0 }}" />
+                  {% if selected_feed_tag %}<input type="hidden" name="feed_tag" value="{{ selected_feed_tag }}" />{% endif %}
+                  {% if inbox_view %}<input type="hidden" name="kept" value="starred" />{% endif %}
                   <input type="hidden" name="resume_read_filter" value="{{ selected_resume_read_filter }}" />
                   <button type="submit" class="mark-read-action" role="menuitem">
                     <span class="material-symbols-rounded mark-read-action-icon" aria-hidden="true">history</span>
@@ -2071,6 +2079,8 @@
     <input type="hidden" name="sort_dir" value="{{ selected_sort_dir }}" />
     <input type="hidden" name="read_filter" value="{{ selected_read_filter }}" />
     <input type="hidden" name="star_only" value="{{ 1 if selected_star_only else 0 }}" />
+    {% if selected_feed_tag %}<input type="hidden" name="feed_tag" value="{{ selected_feed_tag }}" />{% endif %}
+    {% if inbox_view %}<input type="hidden" name="kept" value="starred" />{% endif %}
     <input type="hidden" name="resume_read_filter" value="{{ selected_resume_read_filter }}" />
     {% if selected_query %}
     <input type="hidden" name="q" value="{{ selected_query }}" />

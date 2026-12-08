@@ -222,6 +222,7 @@ from main import (
     unsubscribed_feed_urls_among,
     upsert_entry_read_state,
     url_guard,
+    view_kept_scope,
 )
 from services import entry_content, tenancy
 from services.redirects import local_url
@@ -2157,9 +2158,14 @@ def mark_entries_range_read(
     star_only: str | None = Form(default=None),
     resume_read_filter: str | None = Form(default=None),
     q: str | None = Form(default=None),
+    feed_tag: str | None = Form(default=None),
+    kept: str | None = Form(default=None),
 ):
-    normalized_sort_by = normalize_sort_by(sort_by)
-    normalized_sort_dir = normalize_sort_dir(sort_dir)
+    kept_scope = view_kept_scope(kept)
+    # "above/below" must follow the order on screen, and the Inbox opens newest-starred first without naming a sort.
+    inbox = kept_scope == "starred"
+    normalized_sort_by = normalize_sort_by(sort_by or ("starred" if inbox else None), allow_starred=inbox)
+    normalized_sort_dir = normalize_sort_dir(sort_dir or ("desc" if inbox else None))
     normalized_read_filter = normalize_read_filter(read_filter)
     normalized_star_only = normalize_star_only(star_only)
     normalized_tag = normalize_tag_value(tag)
@@ -2181,6 +2187,8 @@ def mark_entries_range_read(
         read_filter=normalized_read_filter,
         star_only=normalized_star_only,
         selected_tag=normalized_tag,
+        selected_feed_tag=feed_tag,
+        kept_scope=kept_scope,
         search_query=normalized_query,
         # Only feed_url/id/read/link are used below (anchor matching, the
         # premiere guard) — skip thumbnails/tags/display-prefs/duration for
@@ -2206,6 +2214,8 @@ def mark_entries_range_read(
             read_filter="all",
             star_only=normalized_star_only,
             selected_tag=normalized_tag,
+            selected_feed_tag=feed_tag,
+            kept_scope=kept_scope,
             search_query=normalized_query,
             enrich=False,
         )
@@ -2298,6 +2308,8 @@ def mark_entries_older_than_read(
     filter_term: str = Form(default=""),
     loaded_before: float | None = Form(default=None),
     q: str | None = Form(default=None),
+    feed_tag: str | None = Form(default=None),
+    kept: str | None = Form(default=None),
 ):
     normalized_tag = normalize_tag_value(tag)
     with get_meta_connection() as conn:
@@ -2316,6 +2328,8 @@ def mark_entries_older_than_read(
         post_filter=_view_filter_predicate(filter_term, folder_id=folder_id) if filter_term.strip() else None,
         loaded_before=loaded_before,
         search_query=q,
+        feed_tag=feed_tag,
+        kept=kept,
     )
     if marked_count:
         _bump_unread_counts_generation()
@@ -2508,6 +2522,8 @@ def mark_entries_newer_than_unread(
     filter_term: str = Form(default=""),
     loaded_before: float | None = Form(default=None),
     q: str | None = Form(default=None),
+    feed_tag: str | None = Form(default=None),
+    kept: str | None = Form(default=None),
 ):
     normalized_tag = normalize_tag_value(tag)
     with get_meta_connection() as conn:
@@ -2519,14 +2535,14 @@ def mark_entries_newer_than_unread(
     # read-state flattening, which is exactly what made the DeviantArt merge
     # annoying. The "older than" direction has no equivalent problem — marking a
     # kept post READ does not resurface it.
-    kept = get_tagged_entry_keys(set(filtered_feed_urls))
+    kept_keys = get_tagged_entry_keys(set(filtered_feed_urls))
     _kept_feed_urls = list(filtered_feed_urls)
     if _kept_feed_urls:
         # Scoped to the feeds in play, the way the tagged half already is. Reading every saved row meant
         # a whole-table scan on a library with thousands of saves, to answer a question about one folder.
         with get_meta_connection() as conn:
             _q = ",".join("?" * len(_kept_feed_urls))
-            kept |= {
+            kept_keys |= {
                 (str(r["feed_url"]), str(r["entry_id"]))
                 for r in conn.execute(
                     f"SELECT feed_url, entry_id FROM saved_entries WHERE feed_url IN ({_q})",
@@ -2540,7 +2556,7 @@ def mark_entries_newer_than_unread(
     in_view: set[tuple[str, str]] | None = None
     # Starred is a read-filter value, not star_only: its view is all kept posts, so resolve it as such (they are skipped below).
     resolve_filter = "starred" if normalize_read_filter(read_filter) == "starred" else "all"
-    if post_filter or q or tag or normalize_star_only(star_only) or resolve_filter == "starred":
+    if post_filter or q or tag or feed_tag or normalize_star_only(star_only) or resolve_filter == "starred":
         in_view = {
             (post["feed_url"], post["id"])
             for post in list_entries_for_feeds(
@@ -2551,6 +2567,8 @@ def mark_entries_newer_than_unread(
                 read_filter=resolve_filter,
                 star_only=normalize_star_only(star_only),
                 selected_tag=tag,
+                selected_feed_tag=feed_tag,
+                kept_scope=view_kept_scope(kept),
                 search_query=q,
                 enrich=post_filter is not None,
             )
@@ -2565,7 +2583,7 @@ def mark_entries_newer_than_unread(
         for fu in filtered_feed_urls:
             for entry in reader.get_entries(feed=fu, read=True):
                 if (
-                    (entry.feed_url, entry.id) in kept
+                    (entry.feed_url, entry.id) in kept_keys
                     or entry.important
                     or (in_view is not None and (entry.feed_url, entry.id) not in in_view)
                 ):

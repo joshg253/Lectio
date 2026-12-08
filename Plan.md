@@ -14,17 +14,21 @@ Last reprioritized 2026-12-08. Within a tier, items are listed in the order to p
 
 ## Tier 1 — bugs worth doing first
 
-### Mark-read menu ignores the feed-tag chip and the Inbox scope (2026-10-20)
-
-The menu forms post `q`, `tag`, `star_only` and the Filter-this-view term, but not `feed_tag` (`selected_feed_tag`) or the Inbox
-`kept=starred` scope. With a feed-tag chip active, "This feed" still marks the whole feed. Pass them through the same way as `q`.
-
 ### Settings Save can wipe saved values (2026-10-02)
 
 Settings Save buttons post every field in their scope, so a Save clicked before the settings GET fills the form writes unchecked
 boxes (and the server deletes falsy values). Gate `settSave` on a populated flag. Affects the Account keys, e.g. `proxy_body_images`.
 
 ## Tier 2 — small, decided fixes
+
+### Mark-read in Saved views skips captured articles (2026-12-08)
+
+`get_folder_feed_urls` leaves out the Saved Articles feed, and the mark-read routes use it as is, so the menu in the Inbox or Saved root
+never marks captured articles although the list dims them, and "Read above/below" can't anchor on one. Widen the scope there the way
+`_resolve_view_posts` does.
+
+The sidebar's right-click "Mark as read" on a feed or folder carries the `tag` chip but not the feed-tag chip; decide whether either
+should apply.
 
 ### Wide video and tables can overflow Readability mode (2026-12-02)
 

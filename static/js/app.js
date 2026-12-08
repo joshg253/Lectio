@@ -10199,7 +10199,7 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
         const icon = form.querySelector('.mark-read-action-icon');
         if (!label || !icon) return;
         if (!label.dataset.scopeLabel) { label.dataset.scopeLabel = label.textContent; icon.dataset.scopeIcon = icon.textContent; }
-        const scoped = term || form.querySelector('input[name="q"]');
+        const scoped = term || form.querySelector('input[name="q"], input[name="feed_tag"], input[name="kept"]');
         label.textContent = scoped ? 'Current view' : label.dataset.scopeLabel;
         icon.textContent = scoped ? 'filter_alt' : icon.dataset.scopeIcon;
       });
@@ -10858,9 +10858,16 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
           cur.get('folder_id')
           || postRangeReadForm.querySelector('[name="folder_id"]')?.value
           || '');
-        for (const k of ['list_feed_url', 'tag', 'sort_by', 'sort_dir', 'read_filter', 'star_only', 'resume_read_filter']) {
+        const viewKeys = ['list_feed_url', 'tag', 'feed_tag', 'sort_by', 'sort_dir', 'read_filter', 'star_only', 'kept',
+          'resume_read_filter', 'q'];
+        for (const k of viewKeys) {
           const v = cur.get(k);
           if (v !== null && v !== '') body.set(k, v);
+        }
+        // A remembered or node-default sort is not in the URL; the search form, re-rendered with the list, holds the order on screen.
+        for (const k of ['sort_by', 'sort_dir']) {
+          const v = document.querySelector(`.posts-search-form input[name="${k}"]`)?.value;
+          if (v) body.set(k, v);
         }
 
         const response = await fetch(postRangeReadForm.action, {
