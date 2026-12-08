@@ -11,8 +11,10 @@ everything in the folder/feed regardless of what was on screen. Only
 
 from __future__ import annotations
 
+import re
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 from _tenancy_helpers import configure_test_tenancy
@@ -491,3 +493,94 @@ def test_mark_range_read_in_inbox_defaults_to_star_date_order(configured):
         )
     assert r.status_code == 200
     assert _read_ids() == {"p2"}
+
+
+@pytest.mark.parametrize("form_id", ["context-mark-read-folder-form", "context-mark-read-feed-form"])
+def test_sidebar_mark_read_forms_carry_no_view_filter(form_id):
+    """Right-click "Mark as read" marks whatever was clicked, whatever the open view is filtered to."""
+    template = (Path(main.__file__).parent / "templates" / "index.html").read_text()
+    form = template.split(f'<form id="{form_id}"', 1)[1].split("</form>", 1)[0]
+    assert set(re.findall(r'name="([^"]+)"', form)) <= {"folder_id", "feed_url", "list_feed_url"}
+
+
+def _seed_captured_article() -> str:
+    """A starred, captured article: it lives in the Saved Articles feed, which belongs to no folder."""
+    saved = main.saved_articles_service.SAVED_FEED_URL
+    with main.get_reader() as reader:
+        reader.add_feed(saved, allow_invalid_url=True, exist_ok=True)
+        _seed_entry(reader, feed_url=saved, entry_id="captured")
+        reader.add_feed(FEED_A, allow_invalid_url=True, exist_ok=True)
+        _seed_entry(reader, feed_url=FEED_A, entry_id="unsaved")
+    with main.get_meta_connection() as conn:
+        conn.execute("INSERT INTO saved_entries (feed_url, entry_id) VALUES (?, 'captured')", (saved,))
+        conn.commit()
+    return saved
+
+
+def _is_read(feed_url: str, entry_id: str) -> bool:
+    with main.get_reader() as reader:
+        return bool(reader.get_entry((feed_url, entry_id)).read)
+
+
+def _root_id() -> int:
+    with main.get_meta_connection() as conn:
+        return main.get_root_folder_id(conn)
+
+
+@pytest.mark.parametrize("folder", [_root_id, lambda: UNCAT], ids=["root", "uncategorized"])
+@pytest.mark.parametrize(
+    "make_app,path,extra",
+    [(_folder_app, "/folders/mark-read", {}), (_older_than_app, "/entries/mark-older-than-read", {"max_age_days": "1"})],
+    ids=["folder", "older-than"],
+)
+def test_saved_view_mark_read_includes_captured_articles(configured, make_app, path, extra, folder):
+    saved = _seed_captured_article()
+
+    with TestClient(make_app()) as client:
+        r = client.post(path, data={"folder_id": str(folder()), "star_only": "1", **extra}, headers=_ASYNC_HEADER)
+    assert r.status_code == 200
+    assert _is_read(saved, "captured")
+    assert not _is_read(FEED_A, "unsaved")
+
+
+def test_feeds_view_mark_read_leaves_captured_articles_alone(configured):
+    saved = _seed_captured_article()
+
+    with TestClient(_folder_app()) as client:
+        client.post("/folders/mark-read", data={"folder_id": str(_root_id())}, headers=_ASYNC_HEADER)
+    assert not _is_read(saved, "captured")
+
+
+def test_saved_view_range_read_can_anchor_on_a_captured_article(configured):
+    saved = _seed_captured_article()
+    with main.get_reader() as reader:
+        _seed_entry(reader, feed_url=saved, entry_id="newer", published=datetime(2026, 1, 2, tzinfo=timezone.utc))
+    with main.get_meta_connection() as conn:
+        conn.execute("INSERT INTO saved_entries (feed_url, entry_id) VALUES (?, 'newer')", (saved,))
+        conn.commit()
+    app = FastAPI()
+    app.post("/entries/mark-range-read")(routes.entries.mark_entries_range_read)
+
+    with TestClient(app) as client:
+        client.post(
+            "/entries/mark-range-read",
+            data={"folder_id": str(_root_id()), "feed_url": saved, "entry_id": "newer", "direction": "above", "star_only": "1"},
+            headers={"X-Requested-With": "lectio-post-range-read"},
+        )
+    assert _is_read(saved, "captured")
+
+
+@pytest.mark.parametrize("star_only,marked", [("0", False), (None, True)], ids=["toolbar", "right-click"])
+def test_folder_mark_read_and_disabled_feeds(configured, star_only, marked):
+    """The Feeds list hides a disabled feed, so the toolbar (which posts the view) leaves it alone; right-click marks what was clicked."""
+    with main.get_reader() as reader:
+        reader.add_feed(FEED_A, allow_invalid_url=True, exist_ok=True)
+        _seed_entry(reader, feed_url=FEED_A, entry_id="hidden")
+    with main.get_meta_connection() as conn:
+        conn.execute("INSERT INTO disabled_feeds (feed_url) VALUES (?)", (FEED_A,))
+        conn.commit()
+
+    data = {"folder_id": str(UNCAT)} | ({} if star_only is None else {"star_only": star_only})
+    with TestClient(_folder_app()) as client:
+        client.post("/folders/mark-read", data=data, headers=_ASYNC_HEADER)
+    assert _is_read(FEED_A, "hidden") is marked

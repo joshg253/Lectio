@@ -15034,6 +15034,22 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
       // ── Settings modal ────────────────────────────────────────────────────
       const settingsModal = document.getElementById('settings-modal');
       let settingsData = null;
+      let settPopulated = false;  // true once the settings GET has filled the form
+      let settLoading = false;
+
+      // First load only, and never alongside another: a second reply would repopulate over what has been typed since the first.
+      function settEnsureLoaded() {
+        if (!settPopulated && !settLoading) void loadSettingsData();
+      }
+
+      // A Save posts every field in its scope and a blank clears the stored value, so nothing saves from an unfilled form.
+      function settReady() {
+        if (!settPopulated) {
+          showToastMessage('Settings have not loaded yet. Try again.');
+          settEnsureLoaded();
+        }
+        return settPopulated;
+      }
       let settContacts = [];
 
       function openSettingsModal(tab) {
@@ -15309,6 +15325,8 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
         btn.addEventListener('click', () => {
           const tab = btn.getAttribute('data-settings-tab');
           settSwitchTab(tab);
+          // Opening on Automation or Stats skips the load, so the first move to a form tab has to do it.
+          if (tab !== 'automation' && tab !== 'stats') settEnsureLoaded();
           if (tab === 'feeds') void markProblematicFeedsViewed();
           // Loaded on open, not at startup: the inventory scans every tag and most
           // sessions never look at it.
@@ -15371,11 +15389,14 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
       }
 
       async function loadSettingsData() {
+        settLoading = true;
         try {
           const resp = await fetch('/settings/all', { credentials: 'same-origin' });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
           settingsData = await resp.json();
           settPopulate(settingsData);
-        } catch { /* silently fail on load */ }
+          settPopulated = true;
+        } catch { /* silently fail on load */ } finally { settLoading = false; }
       }
 
       // Minimal MD5 for Gravatar hashing
@@ -15541,6 +15562,7 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
                     o.dataset.title = d.star_send_yt_playlist_title || ''; sel.appendChild(o);
                   }
                   sel.value = d.star_send_yt_playlist || '';
+                  sel.dataset.filled = '1';
                 } catch { /* leave default */ }
               })();
             }
@@ -15667,6 +15689,7 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
                   o.dataset.name = d.quire_project_name || ''; sel.appendChild(o);
                 }
                 sel.value = d.quire_project_oid || '';
+                sel.dataset.filled = '1';
               } catch { /* leave default */ }
             })();
           }
@@ -15779,6 +15802,7 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
           showToastMessage('"Me" is reserved for your Profile email — choose a different label.');
           return;
         }
+        if (!settReady()) return;  // before the inputs are cleared, so the typed contact survives
         settContacts.push({ label, address });
         settRenderContacts();
         const li = document.getElementById('sett-contact-label');
@@ -15789,7 +15813,15 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
         await settSave('contacts');
       });
 
+      // {valueKey, labelKey} for a lazily filled dropdown, or nothing while it still holds only its placeholder.
+      function settLazySelect(id, valueKey, labelKey, labelAttr) {
+        const sel = document.getElementById(id);
+        if (!sel?.dataset.filled) return {};
+        return { [valueKey]: sel.value || '', [labelKey]: sel.options[sel.selectedIndex]?.dataset[labelAttr] || '' };
+      }
+
       async function settSave(scope) {
+        if (!settReady()) return;
         const g = id => document.getElementById(id)?.value?.trim() || '';
         let payload = {};
         if (scope === 'account') {
@@ -15834,12 +15866,10 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
             deviantart_folder_name: g('sett-da-folder'),
             quire_client_id: g('sett-quire-id'),
             quire_client_secret: g('sett-quire-secret'),
-            quire_project_oid: (document.getElementById('sett-quire-project')?.value || ''),
-            quire_project_name: (() => { const s = document.getElementById('sett-quire-project'); const o = s && s.options[s.selectedIndex]; return (o && o.dataset.name) || ''; })(),
+            ...settLazySelect('sett-quire-project', 'quire_project_oid', 'quire_project_name', 'name'),
             star_send_quire: (document.getElementById('sett-star-quire')?.checked ? '1' : '0'),
             star_send_instapaper: (document.getElementById('sett-star-ip')?.checked ? '1' : '0'),
-            star_send_yt_playlist: (document.getElementById('sett-star-yt-playlist')?.value || ''),
-            star_send_yt_playlist_title: (() => { const s = document.getElementById('sett-star-yt-playlist'); const o = s && s.options[s.selectedIndex]; return (o && o.dataset.title) || ''; })(),
+            ...settLazySelect('sett-star-yt-playlist', 'star_send_yt_playlist', 'star_send_yt_playlist_title', 'title'),
             star_send_email: (document.getElementById('sett-star-email')?.value || '').trim(),
             redlisten_api_key: g('sett-redlisten-api-key'),
           };
@@ -16044,6 +16074,7 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
 
       // Inoreader creds save button (in Import/Export → Inoreader panel).
       document.getElementById('mig-ino-creds-save')?.addEventListener('click', async () => {
+        if (!settReady()) return;
         const cid = document.getElementById('sett-inoreader-client-id')?.value.trim() || '';
         const secret = document.getElementById('sett-inoreader-client-secret')?.value.trim() || '';
         const st = document.getElementById('sett-inoreader-status');
@@ -16149,6 +16180,7 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
 
         // Save credentials via /settings/all.
         $(`mig-${prefix}-save`)?.addEventListener('click', async () => {
+          if (!settReady()) return;
           const st = $(`mig-${prefix}-creds-status`);
           const payload = {};
           for (const [settingKey, elId] of Object.entries(credFields)) {

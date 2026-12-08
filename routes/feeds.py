@@ -335,6 +335,7 @@ from main import (
     get_root_folder_id,
     get_setting,
     get_unread_counts_by_feed,
+    get_view_feed_urls,
     invalidate_meta_structure_cache,
     invalidate_problematic_feeds_cache,
     invalidate_unread_counts_cache,
@@ -573,7 +574,7 @@ def mark_folder_as_read(
     star_only_query = build_star_only_query(star_only)
     resume_read_filter_query = build_resume_read_filter_query(resume_read_filter, active_read_filter=normalized_read_filter_mr)
     with get_meta_connection() as conn:
-        feed_urls = get_folder_feed_urls(conn, folder_id)
+        feed_urls = get_view_feed_urls(conn, folder_id, None, star_only)
 
     marked_count, undo_token = _mark_entries_as_read_for_view(
         feed_urls,

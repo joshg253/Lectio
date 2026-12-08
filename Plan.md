@@ -14,21 +14,14 @@ Last reprioritized 2026-12-08. Within a tier, items are listed in the order to p
 
 ## Tier 1 — bugs worth doing first
 
-### Settings Save can wipe saved values (2026-10-02)
-
-Settings Save buttons post every field in their scope, so a Save clicked before the settings GET fills the form writes unchecked
-boxes (and the server deletes falsy values). Gate `settSave` on a populated flag. Affects the Account keys, e.g. `proxy_body_images`.
+None open.
 
 ## Tier 2 — small, decided fixes
 
-### Mark-read in Saved views skips captured articles (2026-12-08)
+### Right-click "Mark as read" in the Saved tree marks the whole folder (2026-12-08)
 
-`get_folder_feed_urls` leaves out the Saved Articles feed, and the mark-read routes use it as is, so the menu in the Inbox or Saved root
-never marks captured articles although the list dims them, and "Read above/below" can't anchor on one. Widen the scope there the way
-`_resolve_view_posts` does.
-
-The sidebar's right-click "Mark as read" on a feed or folder carries the `tag` chip but not the feed-tag chip; decide whether either
-should apply.
+It posts only the folder or feed, so it also marks posts that were never starred or tagged. Decide: mark only the saved posts there
+(post `star_only=1`), or keep it.
 
 ### Wide video and tables can overflow Readability mode (2026-12-02)
 
@@ -58,6 +51,13 @@ drain or stop the thread in the owning fixture.
 - **Dead sessionStorage write** — `refreshCurrentFeedOrFolder` writes `lectio-single-pane-restore-level`, but nothing reads it.
 
 ## Tier 3 — sized, ready to build
+
+### Browser tests for the web app (2026-12-08)
+
+`static/js/app.js` has no tests. Use pytest with Playwright (already a dev dependency, no Node toolchain): a fixture that starts a seeded
+app on a free port, its own `make` target and CI job (needs a Chromium install). Only behavior that loses data or changes read state;
+layout stays a manual screenshot check. First tests: Settings Save before the form loads, mark-read scope after in-app navigation,
+"Read above/below" in the Inbox.
 
 ### Inline SVG in feed content is mangled at ingest
 

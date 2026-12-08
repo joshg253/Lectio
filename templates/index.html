@@ -2022,7 +2022,6 @@
 
   <form id="context-mark-read-folder-form" method="post" action="/folders/mark-read" hidden>
     <input type="hidden" name="folder_id" id="context-mark-read-folder-id" />
-    {% if selected_tag %}<input type="hidden" name="tag" value="{{ selected_tag }}" />{% endif %}
   </form>
 
   <form id="context-refresh-feed-form" method="post" action="/refresh/feed" hidden>
@@ -2042,7 +2041,6 @@
     <input type="hidden" name="folder_id" id="context-mark-read-feed-folder-id" />
     <input type="hidden" name="feed_url" id="context-mark-read-feed-url" />
     <input type="hidden" name="list_feed_url" id="context-mark-read-list-feed-url" />
-    {% if selected_tag %}<input type="hidden" name="tag" value="{{ selected_tag }}" />{% endif %}
   </form>
 
   <form id="context-post-read-form" method="post" action="/entries/read" hidden>
