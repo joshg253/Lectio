@@ -369,7 +369,8 @@ had working stars — `apply_star_state` writes `saved_entries` by
 `entry_tags`, keyed to a `resource_id` that no longer exists, so tagging silently
 no-op'd while reporting success. `orphan_entry_tags` gives tags the same
 independence, as a **fallback only**: every manual-tag entry point tries reader
-first and falls back only on a miss.
+first and falls back only on a miss. The post list builds orphan rows separately (`merge_orphan_saved_entries`), so a field the row
+template reads from live rows (`has_tags`, `applied_tags`) has to be set there too.
 
 **A surviving capture is not itself a keep signal.** The orphan detail used to
 hardcode `"kept": True` because a capture existed — weaker than everywhere else,
