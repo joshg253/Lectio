@@ -15035,12 +15035,18 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
       const settingsModal = document.getElementById('settings-modal');
       let settingsData = null;
       let settPopulated = false;  // true once the settings GET has filled the form
+      let settLoading = false;
+
+      // First load only, and never alongside another: a second reply would repopulate over what has been typed since the first.
+      function settEnsureLoaded() {
+        if (!settPopulated && !settLoading) void loadSettingsData();
+      }
 
       // A Save posts every field in its scope and a blank clears the stored value, so nothing saves from an unfilled form.
       function settReady() {
         if (!settPopulated) {
           showToastMessage('Settings have not loaded yet. Try again.');
-          void loadSettingsData();
+          settEnsureLoaded();
         }
         return settPopulated;
       }
@@ -15320,7 +15326,7 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
           const tab = btn.getAttribute('data-settings-tab');
           settSwitchTab(tab);
           // Opening on Automation or Stats skips the load, so the first move to a form tab has to do it.
-          if (!settPopulated && tab !== 'automation' && tab !== 'stats') void loadSettingsData();
+          if (tab !== 'automation' && tab !== 'stats') settEnsureLoaded();
           if (tab === 'feeds') void markProblematicFeedsViewed();
           // Loaded on open, not at startup: the inventory scans every tag and most
           // sessions never look at it.
@@ -15383,13 +15389,14 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
       }
 
       async function loadSettingsData() {
+        settLoading = true;
         try {
           const resp = await fetch('/settings/all', { credentials: 'same-origin' });
           if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
           settingsData = await resp.json();
           settPopulate(settingsData);
           settPopulated = true;
-        } catch { /* silently fail on load */ }
+        } catch { /* silently fail on load */ } finally { settLoading = false; }
       }
 
       // Minimal MD5 for Gravatar hashing
