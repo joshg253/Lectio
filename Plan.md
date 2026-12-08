@@ -14,10 +14,7 @@ Last reprioritized 2026-12-08. Within a tier, items are listed in the order to p
 
 ## Tier 1 — bugs worth doing first
 
-### Settings Save can wipe saved values (2026-10-02)
-
-Settings Save buttons post every field in their scope, so a Save clicked before the settings GET fills the form writes unchecked
-boxes (and the server deletes falsy values). Gate `settSave` on a populated flag. Affects the Account keys, e.g. `proxy_body_images`.
+None open.
 
 ## Tier 2 — small, decided fixes
 
@@ -58,6 +55,13 @@ drain or stop the thread in the owning fixture.
 - **Dead sessionStorage write** — `refreshCurrentFeedOrFolder` writes `lectio-single-pane-restore-level`, but nothing reads it.
 
 ## Tier 3 — sized, ready to build
+
+### Browser tests for the web app (2026-12-08)
+
+`static/js/app.js` has no tests. Use pytest with Playwright (already a dev dependency, no Node toolchain): a fixture that starts a seeded
+app on a free port, its own `make` target and CI job (needs a Chromium install). Only behavior that loses data or changes read state;
+layout stays a manual screenshot check. First tests: Settings Save before the form loads, mark-read scope after in-app navigation,
+"Read above/below" in the Inbox.
 
 ### Inline SVG in feed content is mangled at ingest
 
