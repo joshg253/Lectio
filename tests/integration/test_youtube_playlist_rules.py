@@ -428,6 +428,7 @@ def test_watermark_is_persisted_after_a_run(env, monkeypatch):
     after = dt.datetime.now(dt.timezone.utc)
 
     stamped = dt.datetime.fromisoformat(_last_check_setting())
+    assert stamped.tzinfo is not None
     assert before <= stamped <= after
 
 
@@ -553,6 +554,7 @@ def test_held_watermark_never_falls_further_back_than_the_lookback(env, monkeypa
     main._run_youtube_playlist_rules_after_refresh({FEED})
 
     held = dt.datetime.fromisoformat(_last_check_setting())
+    assert held.tzinfo is not None
     assert before - automation_rules._YT_PLAYLIST_AUTO_MAX_LOOKBACK <= held <= dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=47)
 
 
