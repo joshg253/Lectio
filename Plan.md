@@ -18,36 +18,24 @@ None open.
 
 ## Tier 2 — small, decided fixes
 
-### "Cancel batch re-fetch" does not cancel (2026-12-08)
-
-While a batch runs, the folder and feed menu item reads "Cancel batch re-fetch", but its click handler previews and queues another batch.
-Decide between cancelling and queueing there (the pill can already cancel), then make label and action agree.
-
-### Other feed parses ignore the response headers (2026-12-03)
-
-`LeadImageService._fetch_feed_media_thumbnails` and `escalation_reprobe.probe_direct` call `feedparser.parse` on a fetched body without
-its `Content-Type`, so a header-only charset is misdecoded there. Check the podcast and YouTube parses too.
-
 ### Future-dated entries outside the web app
 
 The clamp covers the web app (Python and SQL sort). Fever/GReader/Miniflux, feed last-post stats and prune still use the raw date; route
 them through `entry_effective_date`. Reader's own per-feed `recent_sort` is unclamped. A manual date later than receipt is clamped; skip the
 clamp for `entry_date_overrides` rows if that bites.
 
-### Page-topics drain thread can outlive its test database (2026-12-03)
-
-A full `make test` run warns of an unhandled `no such table: page_topics_queue` in a `services/page_topics.py` drain thread. Tests pass;
-drain or stop the thread in the owning fixture.
+Plan: one PR. First move `entry_publication_date`, `entry_effective_date` and their helpers (`_clamp_to_received`, `_FUTURE_DATE_SLACK`,
+`real_published_date`, the URL/title inference) out of `main.py` into a shared service module that `main` re-exports, because the compat
+services (`fever.py`, `greader.py`, `miniflux.py`) can't import `main`. Then route their `entry.published or entry.updated` reads, the feed
+last-post stats and prune through it, with tests per surface. This changes the dates and sort order those clients see.
 
 ### Small cleanups
 
-- **GReader routes don't check for a `None` service** — `routes/compat_greader.py` suppresses ty's `missing-union-attribute` on
-  `greader_service`; check it (503) in one helper and drop the ignores.
-- **Unused `sqlalchemy` dependency** — declared in `pyproject.toml` but no module imports it; confirm and drop it.
+- **Header-less feed parses left as is** — the lead-image thumbnail, escalation probe, YouTube and podcast-audio parses read only URLs, ids or
+  a truthiness check, so a header-only charset can't change their result; pass `feedparser_response_headers` if one starts reading titles.
+
 - **Failed-feeds UI vs reader 3.28 retry time** — unchecked whether the failed-feeds view shows Lectio's own retry time or reader's
-  longer `update_after` (up to 7 days after a ParseError). One `no such table: full_content_fetch_queue` thread-exception warning seen once
-  in a container test run; check whether it's pre-existing.
-- **Dead sessionStorage write** — `refreshCurrentFeedOrFolder` writes `lectio-single-pane-restore-level`, but nothing reads it.
+  longer `update_after` (up to 7 days after a ParseError).
 
 ## Tier 3 — sized, ready to build
 

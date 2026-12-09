@@ -10461,7 +10461,7 @@ def get_feed_properties(feed_url: str) -> dict:
                     with url_guard.build_client(timeout=3.0) as _tc:
                         resp = url_guard.safe_get(_tc, feed_url)
                     if resp.status_code == 200 and resp.content:
-                        parsed = feedparser.parse(resp.content)
+                        parsed = feedparser.parse(resp.content, response_headers=reader_sanitize.feedparser_response_headers(resp.headers))
                         fetched_title = None
                         try:
                             feed_section = getattr(parsed, "feed", None)
@@ -11686,7 +11686,7 @@ def _borrow_audio_from_feed(feed_url: str, host_feed_url: str) -> dict[str, str]
         resp = _polite_safe_get(host_feed_url, timeout=10.0)
         if resp.status_code != 200 or not resp.content:
             return None
-        return podcast_feed_discovery.match_episode_audio(resp.content, titles)
+        return podcast_feed_discovery.match_episode_audio(resp.content, titles, resp.headers)
     except Exception:
         LOGGER.debug("audio borrow failed for %s from %s", feed_url, host_feed_url, exc_info=True)
         return None
@@ -12285,7 +12285,7 @@ fever_service: FeverService | None = FeverService(
     current_user=tenancy.current_user_id,
 )
 
-greader_service: GReaderService | None = GReaderService(
+greader_service = GReaderService(
     get_meta_connection=get_meta_connection,
     get_reader=get_reader,
     username="",
@@ -24862,7 +24862,9 @@ def refresh(
         job.update({"running": True, "done": False, "job_id": secrets.token_hex(8), "total": len(feed_urls), "finished_at": None})
     uid = tenancy.current_user_id()
     try:
-        threading.Thread(target=_run_in_user_context, args=(uid, _run_folder_refresh, list(feed_urls), job), daemon=True).start()
+        folder_thread = threading.Thread(target=_run_in_user_context, args=(uid, _run_folder_refresh, list(feed_urls), job), daemon=True)
+        folder_thread.start()
+        _track_background_thread(folder_thread)
     except Exception:
         with _folder_refresh_jobs_lock:
             job["running"] = False  # the worker's own finally never ran, so the job would read as running forever
@@ -25412,6 +25414,27 @@ def _full_content_entry_hook(uid: str, entry, is_new: bool) -> None:
         page_topics_service.on_entry_updated(entry, is_new)
 
 
+_background_threads: list[threading.Thread] = []
+_background_threads_lock = threading.Lock()
+
+
+def _thread_alive(thread) -> bool:
+    # Tests swap threading.Thread for an inline stub that has no is_alive().
+    return bool(getattr(thread, "is_alive", lambda: False)())
+
+
+def _track_background_thread(thread: threading.Thread) -> None:
+    """Remember a refresh worker thread so tests can join it before their database goes away; finished threads are dropped."""
+    with _background_threads_lock:
+        _background_threads[:] = [t for t in _background_threads if _thread_alive(t)]
+        _background_threads.append(thread)
+
+
+def live_background_threads() -> list[threading.Thread]:
+    with _background_threads_lock:
+        return [t for t in _background_threads if _thread_alive(t)]
+
+
 def _spawn_full_content_drain(feed_urls: list[str]) -> None:
     """Off-thread: a single full-page fetch can take a minute (FlareSolverr rung), and the scheduled refresh calls enhancement
     in-line."""
@@ -25420,7 +25443,9 @@ def _spawn_full_content_drain(feed_urls: list[str]) -> None:
     uid = tenancy.current_user_id()
     # Separate threads: a page-topics fetch is a few KB and shouldn't queue behind a minute-long full-page fetch.
     for drain in (full_content_fetch_service.drain, page_topics_service.drain):
-        threading.Thread(target=_run_in_user_context, args=(uid, drain, list(feed_urls), uid), daemon=True).start()
+        thread = threading.Thread(target=_run_in_user_context, args=(uid, drain, list(feed_urls), uid), daemon=True)
+        thread.start()
+        _track_background_thread(thread)
 
 
 full_content_fetch_service = full_content_fetch.FullContentFetchService(
@@ -26758,11 +26783,13 @@ def _spawn_feed_enhancement(feed_urls: Iterable[str]) -> None:
     urls = list(feed_urls)
     if not urls:
         return
-    threading.Thread(
+    thread = threading.Thread(
         target=_run_in_user_context,
         args=(tenancy.current_user_id(), _enhance_feeds_background, urls),
         daemon=True,
-    ).start()
+    )
+    thread.start()
+    _track_background_thread(thread)  # it spawns the page drains, so tests join it first
 
 
 # ---------------------------------------------------------------------------

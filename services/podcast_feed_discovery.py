@@ -17,6 +17,8 @@ from urllib.parse import urlparse
 
 import feedparser
 
+from services.reader_sanitize import feedparser_response_headers
+
 # Known podcast-host feed URL shapes. Ordered roughly by how unambiguous they
 # are; the first match wins. Each must match a full, directly-subscribable feed
 # URL (not a web player page).
@@ -85,14 +87,14 @@ def _enclosure_audio_url(entry) -> str:
     return ""
 
 
-def match_episode_audio(host_feed: bytes | str, titles: dict[str, str]) -> dict[str, str]:
+def match_episode_audio(host_feed: bytes | str, titles: dict[str, str], headers=None) -> dict[str, str]:
     """Match website-feed entries to audio in a podcast-host feed.
 
     ``titles`` maps the website entry_id -> its title. Returns entry_id -> audio
     URL for every entry matched (by normalized title first, then episode number)
-    to an audio enclosure in ``host_feed``. Unmatched entries are omitted.
+    to an audio enclosure in ``host_feed``. Unmatched entries are omitted. Pass the response *headers* so a header-only charset is honored.
     """
-    parsed = feedparser.parse(host_feed)
+    parsed = feedparser.parse(host_feed, response_headers=feedparser_response_headers(headers))
     by_title: dict[str, str] = {}
     by_epnum: dict[str, str] = {}
     for e in parsed.entries:

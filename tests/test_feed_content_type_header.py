@@ -34,3 +34,27 @@ def test_other_headers_do_not_change_entry_identity():
     headers = CaseInsensitiveDict({"Content-Type": "application/rss+xml", "Content-Location": "https://other.example.net/x/feed"})
     _, entries = SanitizingFeedparserParser()("https://example.com/feed", io.BytesIO(body), headers)
     assert list(entries)[0].id == "/post/1"
+
+
+def test_helper_passes_only_content_type():
+    import httpx
+
+    from services.reader_sanitize import feedparser_response_headers
+
+    mixed = {"Content-Type": "text/xml", "Content-Location": "https://x.test/", "Content-Language": "de"}
+    assert feedparser_response_headers(CaseInsensitiveDict(mixed)) == {"content-type": "text/xml"}
+    assert feedparser_response_headers(httpx.Headers(mixed)) == {"content-type": "text/xml"}
+    assert feedparser_response_headers(None) == {}
+
+
+def test_match_episode_audio_honors_header_charset():
+    """A host feed with no XML prolog and a header-only charset must decode its titles, or title matching misses."""
+    from services.podcast_feed_discovery import match_episode_audio
+
+    body = (
+        '<rss version="2.0"><channel><title>H</title><item><title>кафе</title>'
+        '<enclosure url="https://cdn.test/a.mp3" type="audio/mpeg"/></item></channel></rss>'
+    ).encode("koi8-r")
+    assert match_episode_audio(body, {"e1": "кафе"}, headers={"Content-Type": "text/xml; charset=koi8-r"}) == {
+        "e1": "https://cdn.test/a.mp3"
+    }
