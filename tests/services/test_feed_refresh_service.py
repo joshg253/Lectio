@@ -874,10 +874,7 @@ def test_update_feeds_bypass_backoff_fetches_anyway(tmp_path: Path):
 
 
 def _reader_with_update_after(seconds_from_now: float):
-    """A _FakeReader whose single feed reports update_after *seconds_from_now*
-    seconds out, for testing bypass_backoff's treatment of reader's own
-    scheduled update_after (Retry-After/Cache-Control vs. reader's own default
-    60-minute pacing, which it sets on every successful update regardless)."""
+    """A _FakeReader whose single feed reports update_after *seconds_from_now* seconds out."""
 
     class _Ts:
         def timestamp(self) -> float:
@@ -894,42 +891,27 @@ def _reader_with_update_after(seconds_from_now: float):
     return _Reader()
 
 
-def test_update_feeds_bypass_backoff_still_honors_a_genuine_long_update_after(tmp_path: Path):
-    """A real server instruction (a long Retry-After/Cache-Control, well beyond
-    what reader's own 60-minute default pacing could ever produce on its own)
-    is still respected even on a manual bypass_backoff refresh — that is the
-    server's own instruction, not just Lectio's pacing."""
+@pytest.mark.parametrize("seconds_out", [45 * 60, 20 * 3600, 48 * 3600])
+def test_update_feeds_bypass_backoff_ignores_readers_update_after(tmp_path: Path, seconds_out: int):
+    """A manual refresh fetches regardless of reader's update_after, like
+    reader's own update_feed() (scheduled=False). reader 3.28 stretches
+    update_after up to a day on success, so no threshold can tell its pacing
+    from a server hint through the public API."""
     db_path = tmp_path / "meta.sqlite"
-    reader = _reader_with_update_after(6 * 3600)  # 6h: far beyond the 60-min default
+    reader = _reader_with_update_after(seconds_out)
     service = _build_service(db_path, reader, [], [])
 
-    service.update_feeds(["https://example.com/retry-after.xml"], bypass_backoff=True)
+    service.update_feeds(["https://example.com/manual.xml"], bypass_backoff=True)
 
-    assert reader.updated == []
-
-
-def test_update_feeds_bypass_backoff_ignores_readers_own_default_pacing(tmp_path: Path):
-    """reader sets update_after to its own default ~60-minute cadence on EVERY
-    successful update, unconditionally -- not just when the server actually asked
-    for it. A manual refresh used to silently wait this out with no error
-    (Plan.md, found 2026-09-04); bypass_backoff must actually fetch when the
-    remaining wait is small enough that it can only be that default, not a real
-    per-site instruction."""
-    db_path = tmp_path / "meta.sqlite"
-    reader = _reader_with_update_after(45 * 60)  # well inside the 60-min default's reach
-    service = _build_service(db_path, reader, [], [])
-
-    service.update_feeds(["https://example.com/default-pacing.xml"], bypass_backoff=True)
-
-    assert reader.updated == ["https://example.com/default-pacing.xml"]
+    assert reader.updated == ["https://example.com/manual.xml"]
 
 
-def test_update_feeds_without_bypass_still_honors_readers_default_pacing(tmp_path: Path):
+@pytest.mark.parametrize("seconds_out", [45 * 60, 20 * 3600, 48 * 3600])
+def test_update_feeds_without_bypass_honors_readers_update_after(tmp_path: Path, seconds_out: int):
     """The scheduler's own (non-manual) calls must keep respecting reader's
-    update_after unconditionally -- the new leniency is scoped to bypass_backoff
-    only, matching the "deliberate single-feed refresh" the docstring promises."""
+    update_after; only bypass_backoff skips it."""
     db_path = tmp_path / "meta.sqlite"
-    reader = _reader_with_update_after(45 * 60)
+    reader = _reader_with_update_after(seconds_out)
     service = _build_service(db_path, reader, [], [])
 
     service.update_feeds(["https://example.com/default-pacing.xml"])

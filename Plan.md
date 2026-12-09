@@ -44,6 +44,9 @@ drain or stop the thread in the owning fixture.
 - **GReader routes don't check for a `None` service** — `routes/compat_greader.py` suppresses ty's `missing-union-attribute` on
   `greader_service`; check it (503) in one helper and drop the ignores.
 - **Unused `sqlalchemy` dependency** — declared in `pyproject.toml` but no module imports it; confirm and drop it.
+- **Failed-feeds UI vs reader 3.28 retry time** — unchecked whether the failed-feeds view shows Lectio's own retry time or reader's
+  longer `update_after` (up to 7 days after a ParseError). One `no such table: full_content_fetch_queue` thread-exception warning seen once
+  in a container test run; check whether it's pre-existing.
 - **Dead sessionStorage write** — `refreshCurrentFeedOrFolder` writes `lectio-single-pane-restore-level`, but nothing reads it.
 
 ## Tier 3 — sized, ready to build
