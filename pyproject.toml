@@ -17,7 +17,6 @@ dependencies = [
     "reader>=3.27",
     "beautifulsoup4",
     "readability-lxml",
-    "sqlalchemy",
     "resend",
     "uvicorn[standard]",
     "markdown>=3.10.2",

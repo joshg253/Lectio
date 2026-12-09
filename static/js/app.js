@@ -17774,36 +17774,9 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
       }
     };
 
-    // Batch re-fetch. Deliberately slow — the estimate is shown up front and the
-    // job runs in the background, because a hundred articles paced politely is a
-    // quarter of an hour and no one should sit on a spinner for that.
-    function refetchScopeParams() {
-      if (contextTargetType === 'feed' && contextFeedUrl) {
-        return { list_feed_url: contextFeedUrl, label: contextFolderName || 'this feed' };
-      }
-      if (contextFolderId) {
-        return { folder_id: Number(contextFolderId), label: contextFolderName || 'this folder' };
-      }
-      return null;
-    }
-
-    function labelRefetchScopeButton() {
-      if (!refetchScopeButton) return;
-      refetchScopeButton.textContent = refetchRunning
-        ? 'Cancel batch re-fetch' : 'Re-fetch all articles…';
-      refetchScopeButton.classList.toggle('danger', refetchRunning);
-    }
-
-    function humanDuration(seconds) {
-      const mins = Math.round((seconds || 0) / 60);
-      if (mins < 1) return 'under a minute';
-      if (mins < 90) return `about ${mins} minute${mins === 1 ? '' : 's'}`;
-      return `about ${Math.round(mins / 60)} hour${Math.round(mins / 60) === 1 ? '' : 's'}`;
-    }
-
     let refetchPollTimer = null;
-    // A 15-minute job the user cannot stop is a trap, so the same menu item flips
-    // to Cancel while one is running. Kept current by the poller.
+    // The pill's Cancel button stops a running batch; the menu item stays "(queue)" and queues another behind it.
+    // Kept current by the poller.
     let refetchRunning = false;
 
     const refetchPill = document.getElementById('refetch-pill');
@@ -20531,15 +20504,6 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
         if (rootTree instanceof HTMLElement) {
           folderId = rootTree.getAttribute('data-root-folder-id') || null;
         }
-      }
-
-      try {
-        if (window.isSingleMode && window.isSingleMode()) {
-          const currentPaneLevel = Number.parseInt(document.body.getAttribute('data-single-pane-level') || '0', 10);
-          window.sessionStorage.setItem('lectio-single-pane-restore-level', String(Number.isInteger(currentPaneLevel) ? currentPaneLevel : 0));
-        }
-      } catch (_e) {
-        // ignore storage failures
       }
 
       if (feedUrl && folderId && refreshFeedFolderIdInput && refreshFeedUrlInput && refreshListFeedUrlInput && refreshFeedForm) {

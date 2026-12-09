@@ -244,3 +244,19 @@ def _drain_lead_image_writes():
     deadline = time.monotonic() + 10
     while queue.unfinished_tasks and time.monotonic() < deadline:
         time.sleep(0.01)
+
+
+@pytest.fixture(autouse=True)
+def _join_background_threads():
+    """A feed refresh spawns an enhancement thread, which spawns full-content and page-topics drain threads; all resolve the meta DB when
+    they run, so one left running past teardown hits the next test's fresh database ("no such table: page_topics_queue"). Join them
+    until none is alive (a joined thread can start more)."""
+    yield
+    main = sys.modules.get("main")
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        alive = [t for t in list(getattr(main, "_background_threads", ())) if t.is_alive()]
+        if not alive:
+            return
+        for thread in alive:
+            thread.join(timeout=max(0.0, deadline - time.monotonic()))

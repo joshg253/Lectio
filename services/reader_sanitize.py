@@ -283,6 +283,18 @@ def _accept_recovered_bozo(url, result) -> None:
     result["bozo"] = 0
 
 
+def feedparser_response_headers(headers) -> dict:
+    """The HTTP headers feedparser may see: Content-Type only, under the lowercase name it looks up in a plain dict.
+
+    Every other header is dropped: a visible Content-Location would rebase relative links, which are entry ids for GUID-less items,
+    and a Content-Language would override the feed's own. (httpx lowercases all keys, so passing them through would expose them.)
+    """
+    for k, v in (headers or {}).items():
+        if k.lower() == "content-type":
+            return {"content-type": v}
+    return {}
+
+
 class SanitizingFeedparserParser(FeedparserParser):
     """Like reader's FeedparserParser, but sanitization is ours, not feedparser's."""
 
@@ -295,9 +307,7 @@ class SanitizingFeedparserParser(FeedparserParser):
             # ONLY — entry links and enclosures are still resolved by feedparser.
             resolve_relative_uris=False,
             sanitize_html=False,  # Lectio sanitizes instead (keeps safe embeds)
-            # feedparser looks headers up by lowercase name in a plain dict, so "Content-Type" would be missed. Only that one is
-            # renamed: a newly visible server Content-Location would rebase relative links, which are entry ids for GUID-less items.
-            response_headers={("content-type" if k.lower() == "content-type" else k): v for k, v in (headers or {}).items()},
+            response_headers=feedparser_response_headers(headers),
         )
         _accept_recovered_bozo(url, result)
         # Rewrite old author domains -> current, on the raw result, so reader's
