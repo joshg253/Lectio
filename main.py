@@ -18,7 +18,6 @@ import sqlite3
 import sys
 import threading
 import time
-import weakref
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -24863,7 +24862,9 @@ def refresh(
         job.update({"running": True, "done": False, "job_id": secrets.token_hex(8), "total": len(feed_urls), "finished_at": None})
     uid = tenancy.current_user_id()
     try:
-        threading.Thread(target=_run_in_user_context, args=(uid, _run_folder_refresh, list(feed_urls), job), daemon=True).start()
+        folder_thread = threading.Thread(target=_run_in_user_context, args=(uid, _run_folder_refresh, list(feed_urls), job), daemon=True)
+        folder_thread.start()
+        _track_background_thread(folder_thread)
     except Exception:
         with _folder_refresh_jobs_lock:
             job["running"] = False  # the worker's own finally never ran, so the job would read as running forever
@@ -25413,7 +25414,25 @@ def _full_content_entry_hook(uid: str, entry, is_new: bool) -> None:
         page_topics_service.on_entry_updated(entry, is_new)
 
 
-_background_threads: weakref.WeakSet[threading.Thread] = weakref.WeakSet()
+_background_threads: list[threading.Thread] = []
+_background_threads_lock = threading.Lock()
+
+
+def _thread_alive(thread) -> bool:
+    # Tests swap threading.Thread for an inline stub that has no is_alive().
+    return bool(getattr(thread, "is_alive", lambda: False)())
+
+
+def _track_background_thread(thread: threading.Thread) -> None:
+    """Remember a refresh worker thread so tests can join it before their database goes away; finished threads are dropped."""
+    with _background_threads_lock:
+        _background_threads[:] = [t for t in _background_threads if _thread_alive(t)]
+        _background_threads.append(thread)
+
+
+def live_background_threads() -> list[threading.Thread]:
+    with _background_threads_lock:
+        return [t for t in _background_threads if _thread_alive(t)]
 
 
 def _spawn_full_content_drain(feed_urls: list[str]) -> None:
@@ -25426,7 +25445,7 @@ def _spawn_full_content_drain(feed_urls: list[str]) -> None:
     for drain in (full_content_fetch_service.drain, page_topics_service.drain):
         thread = threading.Thread(target=_run_in_user_context, args=(uid, drain, list(feed_urls), uid), daemon=True)
         thread.start()
-        _background_threads.add(thread)  # tests join these before tearing down the database
+        _track_background_thread(thread)
 
 
 full_content_fetch_service = full_content_fetch.FullContentFetchService(
@@ -26770,7 +26789,7 @@ def _spawn_feed_enhancement(feed_urls: Iterable[str]) -> None:
         daemon=True,
     )
     thread.start()
-    _background_threads.add(thread)  # it spawns the page drains, so tests join it first
+    _track_background_thread(thread)  # it spawns the page drains, so tests join it first
 
 
 # ---------------------------------------------------------------------------

@@ -246,17 +246,21 @@ def _drain_lead_image_writes():
         time.sleep(0.01)
 
 
-@pytest.fixture(autouse=True)
-def _join_background_threads():
-    """A feed refresh spawns an enhancement thread, which spawns full-content and page-topics drain threads; all resolve the meta DB when
-    they run, so one left running past teardown hits the next test's fresh database ("no such table: page_topics_queue"). Join them
-    until none is alive (a joined thread can start more)."""
-    yield
-    main = sys.modules.get("main")
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        alive = [t for t in list(getattr(main, "_background_threads", ())) if t.is_alive()]
-        if not alive:
-            return
-        for thread in alive:
-            thread.join(timeout=max(0.0, deadline - time.monotonic()))
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item):
+    """A feed refresh spawns worker threads (folder refresh, enhancement, then full-content and page-topics drains) that resolve the meta
+    DB when they run, so one left running hits the next test's fresh database ("no such table: page_topics_queue"). Join them right
+    after the test body, before any fixture restores the tenancy layout or closes a pool. A joined thread can start more, so loop; the
+    wait is bounded so one hung thread can't stall every later test."""
+    try:
+        return (yield)
+    finally:
+        main = sys.modules.get("main")
+        live = getattr(main, "live_background_threads", None)
+        deadline = time.monotonic() + 10
+        while live is not None and time.monotonic() < deadline:
+            alive = live()
+            if not alive:
+                break
+            for thread in alive:
+                thread.join(timeout=max(0.0, deadline - time.monotonic()))
