@@ -26210,8 +26210,8 @@ def _undo_token_problem(raw: str) -> JSONResponse | None:
         stamped = datetime.fromisoformat(raw)
     except ValueError, TypeError:
         return JSONResponse({"ok": False, "error": "Bad undo token."}, status_code=400)
-    now = datetime.now(stamped.tzinfo) if stamped.tzinfo is not None else datetime.now()
-    if now - stamped > _UNDO_MARK_READ_WINDOW:
+    age = datetime.now() - stamped if stamped.tzinfo is None else datetime.now(stamped.tzinfo) - stamped
+    if age > _UNDO_MARK_READ_WINDOW:
         return JSONResponse({"ok": False, "error": "The undo window has passed."}, status_code=410)
     return None
 
