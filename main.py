@@ -10191,7 +10191,7 @@ def get_feed_properties(feed_url: str) -> dict:
             if not entry.read:
                 unread_posts += 1
 
-            published_dt = entry_publication_date(entry)
+            published_dt = entry_effective_date(entry)
             if published_dt and (newest_post_dt is None or published_dt > newest_post_dt):
                 newest_post_dt = published_dt
 

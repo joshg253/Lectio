@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from services import entry_content
-from services.entry_dates import entry_effective_date
+from services.entry_dates import entry_effective_date, real_published_date
 
 
 def _iso(ts: datetime | None) -> str:
@@ -125,7 +125,7 @@ class MinifluxService:
         starred: bool = False,
     ) -> dict:
         pub = entry_effective_date(entry) or datetime.now(timezone.utc)
-        updated = entry.updated or pub
+        updated = real_published_date(entry.updated) or pub
         cat: dict = {}
         if category_id is not None:
             cat = {"id": category_id, "title": "", "user_id": 1, "hide_globally": False}

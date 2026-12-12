@@ -20,9 +20,10 @@ None open.
 
 ### Future-dated entries: remaining gaps
 
-Reader's own per-feed `recent_sort` and the folder-properties `MIN(COALESCE(published, first_updated))` are unclamped. GReader
-continuation uses strict `<`/`>` on the timestamp, so items tied at a page boundary are skipped; tie-break on the item id. A manual date later than receipt is clamped; skip the clamp for `entry_date_overrides`
-rows if that bites.
+Reader's own per-feed `recent_sort` and the folder-properties `MIN(COALESCE(published, first_updated))` are unclamped. GReader continuation
+uses strict `<`/`>` on the timestamp, so items tied at a page boundary are skipped; tie-break on the item id. The SQL sort/last-post
+expression coalesces a sentinel `published` before `updated`, and its `datetime()` slack drops fractional seconds. A manual date later than
+receipt is clamped; skip the clamp for `entry_date_overrides` rows if that bites.
 
 ### Small cleanups
 

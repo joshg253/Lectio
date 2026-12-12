@@ -93,3 +93,10 @@ def test_fever_mark_feed_read_marks_undated_entry_received_before_cutoff():
     reader.mark_entry_as_read.reset_mock()
     svc.mark_feed_read(1, int((RECEIVED - timedelta(days=1)).timestamp()))
     reader.mark_entry_as_read.assert_not_called()
+
+
+def test_miniflux_changed_at_ignores_sentinel_updated():
+    svc = MinifluxService.__new__(MinifluxService)
+    feed = SimpleNamespace(url="https://f.test/feed", title="F", user_title=None, link="https://f.test", updated=RECEIVED)
+    out = svc._entry_to_dict(_entry(updated=datetime(1970, 1, 1, tzinfo=timezone.utc)), 1, 1, feed, None)
+    assert out["changed_at"].startswith("2026-03-01")

@@ -272,4 +272,5 @@ def test_purge_by_date_keeps_published_within_clamp_slack(configured):
         reader.add_feed(FEED, exist_ok=True)
         _seed(reader, entry_id="slack", published=datetime(2026, 7, 1, 0, 30, tzinfo=timezone.utc), read=True)
     _backdate_received("slack", "2026-07-01 00:00:00")
-    assert main._prune_entries([FEED], published_cutoff=datetime(2026, 6, 1), dry_run=True) == 0
+    # The cutoff sits between receipt (00:00) and published (00:30): trusting `published` keeps it, clamping would purge it.
+    assert main._prune_entries([FEED], published_cutoff=datetime(2026, 7, 1, 0, 15), dry_run=True) == 0
