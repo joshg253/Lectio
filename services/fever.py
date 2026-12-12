@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from services import entry_content, tenancy
+from services.entry_dates import entry_effective_date
 
 
 class FeverService:
@@ -185,7 +186,7 @@ class FeverService:
             if entry is None:
                 continue
             content = entry_content.entry_body(entry)
-            pub = entry.published or entry.updated
+            pub = entry_effective_date(entry)
             items.append(
                 {
                     "id": row["id"],
@@ -279,7 +280,7 @@ class FeverService:
         reader = self._get_reader()
         cutoff = datetime.fromtimestamp(before, tz=timezone.utc)
         for entry in reader.get_entries(feed=feed_url, read=False):
-            pub = entry.published or entry.updated
+            pub = entry_effective_date(entry)
             if pub and pub <= cutoff:
                 try:
                     reader.mark_entry_as_read((str(entry.feed_url), str(entry.id)))
@@ -301,7 +302,7 @@ class FeverService:
         cutoff = datetime.fromtimestamp(before, tz=timezone.utc)
         for fu in feed_urls:
             for entry in reader.get_entries(feed=fu, read=False):
-                pub = entry.published or entry.updated
+                pub = entry_effective_date(entry)
                 if pub and pub <= cutoff:
                     try:
                         reader.mark_entry_as_read((str(entry.feed_url), str(entry.id)))

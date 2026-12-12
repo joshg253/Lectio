@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from services import entry_content
+from services.entry_dates import entry_effective_date
 
 
 def _iso(ts: datetime | None) -> str:
@@ -123,7 +124,7 @@ class MinifluxService:
         *,
         starred: bool = False,
     ) -> dict:
-        pub = entry.published or entry.updated or datetime.now(timezone.utc)
+        pub = entry_effective_date(entry) or datetime.now(timezone.utc)
         updated = entry.updated or pub
         cat: dict = {}
         if category_id is not None:
@@ -303,7 +304,7 @@ class MinifluxService:
         # Sort by published date
         reverse = direction != "asc"
         all_entries.sort(
-            key=lambda e: e.published or e.updated or datetime.min.replace(tzinfo=timezone.utc),
+            key=lambda e: entry_effective_date(e) or datetime.min.replace(tzinfo=timezone.utc),
             reverse=reverse,
         )
 

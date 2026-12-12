@@ -227,3 +227,49 @@ def test_purge_route_rejects_bad_input(configured):
     with _purge_client() as c:
         assert c.post("/entries/purge", json={"folder_ids": [], "before": "2026-06-01"}).status_code == 400
         assert c.post("/entries/purge", json={"folder_ids": [1], "before": "not-a-date"}).status_code == 400
+
+
+def _backdate_received(entry_id: str, first_updated: str) -> None:
+    with main.get_reader() as reader:
+        db = reader._storage.get_db()
+        db.execute("UPDATE entries SET first_updated = ? WHERE feed = ? AND id = ?", (first_updated, FEED, entry_id))
+        db.commit()
+
+
+def test_purge_by_date_clamps_future_published_to_received(configured):
+    """A publisher date far past the received time must not shield an old, read post from the age purge."""
+    with main.get_reader() as reader:
+        reader.add_feed(FEED, exist_ok=True)
+        _seed(reader, entry_id="future-dated", published=datetime(2099, 1, 1, tzinfo=timezone.utc), read=True)
+    _backdate_received("future-dated", "2026-01-01 00:00:00")
+
+    assert main._prune_entries([FEED], published_cutoff=datetime(2026, 6, 1), dry_run=True) == 1
+
+
+def test_feed_last_post_clamps_future_published_to_received(configured):
+    with main.get_reader() as reader:
+        reader.add_feed(FEED, exist_ok=True)
+        _seed(reader, entry_id="future-dated", published=datetime(2099, 1, 1, tzinfo=timezone.utc))
+    _backdate_received("future-dated", "2026-01-01 00:00:00")
+
+    assert main.get_feed_last_post_dates()[FEED].year == 2026
+    assert "2099" not in main.get_feed_properties(FEED)["last_post"]
+
+
+def test_purge_by_date_treats_sentinel_published_as_missing(configured):
+    """An epoch `published` is a missing date: age comes from the received time, not 1970."""
+    with main.get_reader() as reader:
+        reader.add_feed(FEED, exist_ok=True)
+        _seed(reader, entry_id="epoch", published=datetime(1970, 1, 1, tzinfo=timezone.utc), read=True)
+    assert main._prune_entries([FEED], published_cutoff=datetime(2026, 6, 1), dry_run=True) == 0
+    _backdate_received("epoch", "2026-01-01 00:00:00")
+    assert main._prune_entries([FEED], published_cutoff=datetime(2026, 6, 1), dry_run=True) == 1
+
+
+def test_purge_by_date_keeps_published_within_clamp_slack(configured):
+    """A `published` inside the 1h slack past receipt is trusted, so it is not purged early."""
+    with main.get_reader() as reader:
+        reader.add_feed(FEED, exist_ok=True)
+        _seed(reader, entry_id="slack", published=datetime(2026, 7, 1, 0, 30, tzinfo=timezone.utc), read=True)
+    _backdate_received("slack", "2026-07-01 00:00:00")
+    assert main._prune_entries([FEED], published_cutoff=datetime(2026, 6, 1), dry_run=True) == 0
