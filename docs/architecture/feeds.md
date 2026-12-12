@@ -1310,8 +1310,10 @@ as `redlisten_stats`.
 
 ## Future-dated feed entries
 
-Some publishers stamp new items at a fixed future hour (e.g. noon UTC "today"). `entry_publication_date` clamps a feed `published` more than
-1h past the entry's received time (`added`) to the received time; `_entry_sort_sql` mirrors this for the SQL sort fast paths. It is relative
-to `added`, not now, so the date doesn't shift as time passes. Only `published` is clamped: `updated` advances legitimately after first fetch.
-Stored values are untouched, except that "move to feed" and host migration copy the effective (clamped) date. A manual date set later than
-the received time is also clamped. Fever, GReader and Miniflux still use the raw date (see Plan.md).
+Some publishers stamp new items at a fixed future hour (e.g. noon UTC "today"). `entry_publication_date` (in `services/entry_dates.py`,
+re-exported by `main`) clamps a feed `published` more than 1h past the entry's received time (`added`) to the received time;
+`_entry_sort_sql` mirrors this for the SQL sort fast paths. It is relative to `added`, not now, so the date doesn't shift as time passes.
+Only `published` is clamped: `updated` advances legitimately after first fetch. Stored values are untouched, except that "move to feed"
+and host migration copy the effective (clamped) date. A manual date set later than the received time is also clamped. Fever, GReader and
+Miniflux, the feed last-post stat and the age purge use the same clamp; the purge and the SQL last-post stat skip the URL/title inference
+tiers.

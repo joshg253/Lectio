@@ -10,6 +10,7 @@ import time
 from typing import Any
 
 from services import entry_content
+from services.entry_dates import entry_effective_date
 
 
 class GReaderService:
@@ -125,7 +126,7 @@ class GReaderService:
         return result
 
     def _entry_usec(self, entry) -> int:
-        pub = entry.published or entry.updated
+        pub = entry_effective_date(entry)
         return int(pub.timestamp() * 1_000_000) if pub else 0
 
     # ------------------------------------------------------------------ item formatting
@@ -141,7 +142,7 @@ class GReaderService:
     ) -> dict[str, Any]:
         content = entry_content.entry_body(entry)
 
-        pub = entry.published or entry.updated
+        pub = entry_effective_date(entry)
         pub_ts = int(pub.timestamp()) if pub else 0
 
         cats: list[str] = ["user/-/state/com.google/reading-list"]
@@ -489,7 +490,7 @@ class GReaderService:
         reader = self._get_reader()
         for entry in self._get_entries_for_stream(stream_id, exclude_read=True):
             if timestamp:
-                pub = entry.published or entry.updated
+                pub = entry_effective_date(entry)
                 if pub and int(pub.timestamp()) > timestamp:
                     continue
             try:
@@ -499,7 +500,7 @@ class GReaderService:
 
 
 def _in_time_range(entry, start_time: int | None, stop_time: int | None) -> bool:
-    pub = entry.published or entry.updated
+    pub = entry_effective_date(entry)
     if pub is None:
         return True
     ts = int(pub.timestamp())

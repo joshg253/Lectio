@@ -18,16 +18,12 @@ None open.
 
 ## Tier 2 — small, decided fixes
 
-### Future-dated entries outside the web app
+### Future-dated entries: remaining gaps
 
-The clamp covers the web app (Python and SQL sort). Fever/GReader/Miniflux, feed last-post stats and prune still use the raw date; route
-them through `entry_effective_date`. Reader's own per-feed `recent_sort` is unclamped. A manual date later than receipt is clamped; skip the
-clamp for `entry_date_overrides` rows if that bites.
-
-Plan: one PR. First move `entry_publication_date`, `entry_effective_date` and their helpers (`_clamp_to_received`, `_FUTURE_DATE_SLACK`,
-`real_published_date`, the URL/title inference) out of `main.py` into a shared service module that `main` re-exports, because the compat
-services (`fever.py`, `greader.py`, `miniflux.py`) can't import `main`. Then route their `entry.published or entry.updated` reads, the feed
-last-post stats and prune through it, with tests per surface. This changes the dates and sort order those clients see.
+Reader's own per-feed `recent_sort` and the folder-properties `MIN(COALESCE(published, first_updated))` are unclamped. GReader continuation
+uses strict `<`/`>` on the timestamp, so items tied at a page boundary are skipped; tie-break on the item id. The SQL sort/last-post
+expression coalesces a sentinel `published` before `updated`, and its `datetime()` slack drops fractional seconds. A manual date later than
+receipt is clamped; skip the clamp for `entry_date_overrides` rows if that bites.
 
 ### Small cleanups
 
