@@ -22,13 +22,6 @@ None open.
 
 ## Tier 3 — sized, ready to build
 
-### Browser tests for the web app (2026-12-08)
-
-`static/js/app.js` has no tests. Use pytest with Playwright (already a dev dependency, no Node toolchain): a fixture that starts a seeded
-app on a free port, its own `make` target and CI job (needs a Chromium install). Only behavior that loses data or changes read state;
-layout stays a manual screenshot check. First tests: Settings Save before the form loads, mark-read scope after in-app navigation,
-"Read above/below" in the Inbox, right-click mark-read in Saved.
-
 ### Inline SVG in feed content is mangled at ingest
 
 feedparser mishandles self-closing tags, so any feed shipping inline SVG art renders as a flat color block. Fix: re-parse SVG subtrees as XML at

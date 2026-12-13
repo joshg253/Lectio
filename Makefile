@@ -6,7 +6,7 @@ UV_CACHE_DIR=.uvcache
 # layers still make rebuilds fast.
 BUILD_CACHE_MAX=2GB
 
-.PHONY: lint types run test audit screenshots clear-scratch rebuild codeql-install codeql-db codeql codeql-fast
+.PHONY: lint types run test test-browser audit screenshots clear-scratch rebuild codeql-install codeql-db codeql codeql-fast
 
 lint:
 	UV_CACHE_DIR=$(UV_CACHE_DIR) uv run ruff check .
@@ -26,6 +26,10 @@ run:
 # cleanup is part of the run, not a thing to remember afterwards.
 test: clear-scratch
 	UV_CACHE_DIR=$(UV_CACHE_DIR) uv run pytest -q
+
+# Needs `uv run playwright install chromium` once.
+test-browser: clear-scratch
+	UV_CACHE_DIR=$(UV_CACHE_DIR) uv run pytest -q -m browser tests/browser
 
 clear-scratch:
 	UV_CACHE_DIR=$(UV_CACHE_DIR) uv run scripts/clear_dev_scratch.py --quiet

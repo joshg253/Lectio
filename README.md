@@ -144,7 +144,7 @@ than whole files, because the repo carries a backlog of existing findings — ne
 code is held to the rules while the backlog shrinks file by file. `git commit
 --no-verify` bypasses it.
 
-- **Tests** — `make test` (or `uv run pytest`).
+- **Tests** — `make test` (or `uv run pytest`); `make test-browser` for the Chromium ones.
 - **Rebuilding the container** — `make rebuild`; the image bakes the source in, so a rebuild is what makes a commit live.
 
 CI, dependency audit, CodeQL, scratch cleanup and backups: [docs/development.md](docs/development.md).

@@ -53,6 +53,11 @@ dev = [
     "playwright>=1.44",
 ]
 
+[tool.pytest.ini_options]
+# Browser tests need a Chromium install and a live server; `make test-browser` (and its CI job) select them.
+addopts = "-m 'not browser'"
+markers = ["browser: drives a real server in Chromium (tests/browser)"]
+
 [tool.ruff]
 line-length = 140
 
