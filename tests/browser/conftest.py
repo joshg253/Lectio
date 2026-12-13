@@ -118,7 +118,8 @@ def _browser():
 
 @pytest.fixture
 def page(_browser, lectio: Lectio):
-    context = _browser.new_context(viewport={"width": 1440, "height": 900})
+    # No service worker: it answers same-origin GETs itself, which would slip past a test's page.route stubs.
+    context = _browser.new_context(viewport={"width": 1440, "height": 900}, service_workers="block")
     context.set_default_timeout(15_000)
     page: Page = context.new_page()
     # Nothing but the app itself may be reached.

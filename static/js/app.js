@@ -980,6 +980,13 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
     // title, so Compare/Combine there only ever touch the checked subset
     // (min 2). Every other tier has no such non-match risk, so Compare just
     // runs on the whole group.
+    // True when the URLs differ only in scheme, a leading "www." or a trailing slash on the path: the same feed by address, fetchable or
+    // not. Userinfo, query and fragment must match exactly.
+    const sameFeedAddress = (urls) => new Set(urls.map(u => u.trim()
+      .replace(/^https?:\/\//i, '')
+      .replace(/^([^/?#]*@)?([^/?#]+)/, (_, user = '', host) => user + host.toLowerCase().replace(/^www\./, ''))
+      .replace(/^([^?#]*?)\/+(?=[?#]|$)/, '$1'))).size === 1;
+
     document.getElementById('dedup-inline-results')?.addEventListener('change', (e) => {
       if (!e.target.classList.contains('dedup-title-feed-check')) return;
       const group = e.target.closest('.dedup-compare-group');
@@ -1084,7 +1091,17 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
           // something that isn't a feed at all. It can still be a source
           // (silently dropped, nothing to migrate from a URL nobody's
           // subscribed to) -- just never the merge target.
-          const validIdx = results.map((res, i) => (res.error ? -1 : i)).filter(i => i >= 0);
+          let validIdx = results.map((res, i) => (res.error ? -1 : i)).filter(i => i >= 0);
+          // Except when nothing fetched and the addresses are one and the same: the
+          // duplicate can still be merged away, whichever is kept.
+          if (validIdx.length === 0 && sameFeedAddress(urls)) {
+            const note = document.createElement('p');
+            note.className = 'action-modal-hint';
+            note.textContent = 'None of these returned valid feed data, but they are the same address, so they can still be combined. '
+              + 'Stars and tags move to the one you keep; unread articles that exist only in the removed feed are lost.';
+            resultEl.append(note);
+            validIdx = urls.map((_, i) => i);
+          }
           if (validIdx.length === 0) {
             const note = document.createElement('p');
             note.className = 'action-modal-hint';
