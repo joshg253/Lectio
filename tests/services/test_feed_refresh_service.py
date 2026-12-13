@@ -1410,7 +1410,7 @@ def test_get_problematic_feeds_shows_the_later_of_both_retry_times(tmp_path: Pat
 
     class _BackoffReader(_FakeReader):
         def get_feed(self, feed_url: str, default=None):
-            return SimpleNamespace(update_after=update_after)
+            return SimpleNamespace(update_after=update_after, last_exception="boom")
 
     reader = _BackoffReader()
     service = _build_service(db_path, reader, [], [])
@@ -1432,7 +1432,7 @@ def test_get_problematic_feeds_orders_by_the_retry_time_shown(tmp_path: Path):
 
     class _BackoffReader(_FakeReader):
         def get_feed(self, feed_url: str, default=None):
-            return SimpleNamespace(update_after=later if feed_url.endswith("/a") else None)
+            return SimpleNamespace(update_after=later if feed_url.endswith("/a") else None, last_exception="boom")
 
     service = _build_service(db_path, _BackoffReader(), [], [])
     with _make_conn(db_path) as conn:
@@ -1445,3 +1445,24 @@ def test_get_problematic_feeds_orders_by_the_retry_time_shown(tmp_path: Path):
         rows = service.get_problematic_feeds(conn)
 
     assert [r["feed_url"] for r in rows] == ["https://example.com/a", "https://example.com/b"]
+
+
+def test_get_problematic_feeds_ignores_readers_pacing_after_a_success(tmp_path: Path):
+    """No recorded error: update_after is ordinary pacing, even while the failure counter is not yet cleared."""
+    db_path = tmp_path / "meta.sqlite"
+    later = datetime.fromtimestamp(1_950_000_000.0, tz=timezone.utc)
+
+    class _PacingReader(_FakeReader):
+        def get_feed(self, feed_url: str, default=None):
+            return SimpleNamespace(update_after=later, last_exception=None)
+
+    service = _build_service(db_path, _PacingReader(), [], [])
+    with _make_conn(db_path) as conn:
+        conn.execute("INSERT INTO folder_feeds(folder_id, feed_url) VALUES (?, ?)", (1, "https://example.com/a"))
+        conn.execute(
+            "INSERT INTO feed_failure_state(feed_url, consecutive_failures, next_retry_at, last_error) VALUES (?, ?, ?, ?)",
+            ("https://example.com/a", 2, 1_900_000_000.0, "bad feed"),
+        )
+        rows = service.get_problematic_feeds(conn)
+
+    assert rows[0]["next_retry_at"] == 1_900_000_000.0

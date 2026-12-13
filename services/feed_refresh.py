@@ -225,8 +225,8 @@ class FeedRefreshService:
         return self._format_datetime_for_ui(dt)
 
     def _reader_retry_times(self, feed_urls: list[str]) -> dict[str, float]:
-        """reader's own ``update_after`` per feed. Scheduled runs wait for it, and it doubles on each failed fetch (up to 7 days),
-        so it can be well past Lectio's ``next_retry_at``."""
+        """reader's own ``update_after`` per feed that reader still records an error for. Scheduled runs wait for it, and it doubles
+        on each failed fetch (up to 7 days), so it can be well past Lectio's ``next_retry_at``. Without an error it is only pacing."""
         if not feed_urls:
             return {}
         times: dict[str, float] = {}
@@ -234,7 +234,7 @@ class FeedRefreshService:
             for feed_url in feed_urls:
                 try:
                     feed = reader.get_feed(feed_url, None)
-                    if feed and feed.update_after:
+                    if feed and feed.update_after and feed.last_exception:
                         times[feed_url] = feed.update_after.timestamp()
                 except Exception:
                     self._logger.debug("could not read update_after for %s", feed_url, exc_info=True)
