@@ -22,12 +22,6 @@ None open.
 
 ## Tier 3 — sized, ready to build
 
-### Similar-feeds Combine refuses when every candidate is failing
-
-The similar-feeds utility's Compare → Combine (app.js, "None of these returned valid feed data — nothing to combine") blocks the merge
-when no candidate fetches. Raised 2026-09-28 on a pair differing only by a trailing slash, both 403: Josh had to combine them by
-hand from Feeds. When the URLs differ only trivially (trailing slash, scheme, `www.`), still offer Combine with a survivor picker.
-
 ### FakeFeedz Enhancements (2026-10-16)
 
 Setting up three page feeds took many round trips because the Add Feed dialog only exposes the listing-page selector; `content_selector`
@@ -228,6 +222,7 @@ filed into a related feed by auto-filing.
 
 ### Small leftovers
 
+- Combine takes no per-feed lock: a refresh writing to a source between the migration and the delete loses those articles (PR #532 review).
 - A few page fetches in `services/lead_image_plugins.py` send `User-Agent: Mozilla/5.0` instead of the honest UA (seen 2026-12-12).
 - A manual date set later than receipt is clamped like a feed date; skip the clamp for `entry_date_overrides` rows.
 - The lead-image thumbnail, escalation probe, YouTube and podcast-audio parses omit response headers. They read only URLs, ids or a
