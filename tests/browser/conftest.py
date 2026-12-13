@@ -27,12 +27,6 @@ ROOT = Path(__file__).resolve().parents[2]
 _INHERITED = ("PATH", "HOME", "LANG", "TMPDIR")
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 def _env(data_dir: Path) -> dict[str, str]:
     env = {k: os.environ[k] for k in _INHERITED if k in os.environ}
     env.update(
@@ -50,17 +44,20 @@ def _env(data_dir: Path) -> dict[str, str]:
 
 @contextlib.contextmanager
 def _server(data_dir: Path):
-    port = _free_port()
-    url = f"http://127.0.0.1:{port}"
     log = data_dir / "server.log"
-    with log.open("ab") as out:
+    # The server inherits this already-bound socket, so nothing else can take the port first.
+    with socket.socket() as sock, log.open("ab") as out:
+        sock.bind(("127.0.0.1", 0))
+        url = f"http://127.0.0.1:{sock.getsockname()[1]}"
         proc = subprocess.Popen(
-            [sys.executable, "-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", str(port), "--log-level", "warning"],
+            [sys.executable, "-m", "uvicorn", "main:app", "--fd", str(sock.fileno()), "--log-level", "warning"],
             env=_env(data_dir),
             cwd=ROOT,
+            pass_fds=(sock.fileno(),),
             stdout=out,
             stderr=subprocess.STDOUT,
         )
+        sock.close()  # the child holds it now; if it dies, connections are refused instead of queueing
         try:
             deadline = time.monotonic() + 60
             while True:
@@ -125,7 +122,7 @@ def page(_browser, lectio: Lectio):
     context.set_default_timeout(15_000)
     page: Page = context.new_page()
     # Nothing but the app itself may be reached.
-    page.route(lambda url: not url.startswith((lectio.url, "data:")), lambda route: route.abort())
+    page.route(lambda url: not url.startswith((lectio.url + "/", "data:")), lambda route: route.abort())
     errors: list[str] = []
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     yield page
