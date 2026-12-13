@@ -1098,7 +1098,7 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
             const note = document.createElement('p');
             note.className = 'action-modal-hint';
             note.textContent = 'None of these returned valid feed data, but they are the same address, so they can still be combined. '
-              + 'Stars and tags move to the one you keep; unread articles that exist only in the removed feed are lost.';
+              + 'Its articles, stars and tags move to the one you keep.';
             resultEl.append(note);
             validIdx = urls.map((_, i) => i);
           }

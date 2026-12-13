@@ -222,8 +222,7 @@ filed into a related feed by auto-filing.
 
 ### Small leftovers
 
-- Combine re-marks unread only on articles the survivor already has; the removed feed's other unread ones are dropped. Matters when the
-  survivor has never fetched (seen in review 2026-12-13).
+- Combine takes no per-feed lock: a refresh writing to a source between the migration and the delete loses those articles (PR #532 review).
 - A few page fetches in `services/lead_image_plugins.py` send `User-Agent: Mozilla/5.0` instead of the honest UA (seen 2026-12-12).
 - A manual date set later than receipt is clamped like a feed date; skip the clamp for `entry_date_overrides` rows.
 - The lead-image thumbnail, escalation probe, YouTube and podcast-audio parses omit response headers. They read only URLs, ids or a

@@ -62,7 +62,7 @@ def test_combine_is_offered_for_trivially_different_urls_that_all_fail(page: Pag
     urls = ["https://gamma.invalid/feed", "http://www.gamma.invalid/feed/"]
     result = _compare_with_every_fetch_failing(page, lectio, urls, starred_in=urls[1])
 
-    expect(result).to_contain_text("unread articles that exist only in the removed feed are lost")
+    expect(result).to_contain_text("Its articles, stars and tags move to the one you keep")
     expect(result.get_by_role("radio")).to_have_count(2)
     result.get_by_role("radio", name=urls[0], exact=True).check()
     page.once("dialog", lambda dialog: dialog.accept())  # "they're then unsubscribed" confirm
@@ -70,7 +70,9 @@ def test_combine_is_offered_for_trivially_different_urls_that_all_fail(page: Pag
         result.get_by_role("button", name="Combine 2 feeds").click()
 
     assert urls[0] in _feed_urls(lectio) and urls[1] not in _feed_urls(lectio)
-    assert (urls[0], "kept-1") in _starred(lectio)  # the star moved with the article
+    assert _starred(lectio) & {(u, "kept-1") for u in urls} == {(urls[0], "kept-1")}  # moved, not copied
+    with make_reader(str(lectio.user_dir / "lectio_reader.sqlite")) as reader:
+        assert reader.get_entry((urls[0], "kept-1")).read is False  # an article only the removed feed had arrives still unread
 
 
 @pytest.mark.parametrize(
