@@ -10,7 +10,6 @@ tool produces the same library.
 from __future__ import annotations
 
 import html
-import re
 from datetime import datetime, timedelta, timezone
 from xml.sax.saxutils import escape
 
@@ -234,27 +233,11 @@ _DOODLES = [
 ]
 
 
-# Self-closing SVG tags do not survive ingest. Inside an HTML-escaped
-# <description>, feedparser parses the markup as HTML, where the trailing slash
-# is meaningless — so `<rect/><circle/><path/>` becomes `<rect><circle><path>`,
-# every shape nested inside the rect, which cannot contain shapes. The browser
-# paints the rect and ignores the rest, which is exactly why these screenshots
-# used to be flat colour blocks. Emitting explicit end tags survives both the
-# HTML parse and the SVG sanitizer. (A `data:` image would dodge the parser, but
-# Lectio's sanitizer strips data URIs from src. The ingest bug itself is noted
-# in Plan.md — it degrades the inline-SVG thumbnail feature for real feeds too.)
-_SELF_CLOSING_RE = re.compile(r"<([a-zA-Z]+)([^>]*?)\s*/>")
-
-
-def _with_end_tags(svg: str) -> str:
-    return _SELF_CLOSING_RE.sub(r"<\1\2></\1>", svg)
-
-
 def _svg_tile(label: str, idx: int) -> str:
     """A small, self-contained SVG used as the post's lead image / thumbnail."""
     wash, accent = _PALETTE[idx % len(_PALETTE)]
     doodle = _DOODLES[idx % len(_DOODLES)]
-    return _with_end_tags(
+    return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 100">'
         f'<rect width="160" height="100" fill="{wash}"/>'
         f'<circle cx="26" cy="20" r="30" fill="{accent}" opacity="0.14"/>'
