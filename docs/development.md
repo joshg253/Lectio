@@ -11,6 +11,9 @@ Day-to-day commands (`make test`, `make rebuild`, the lint hook) are in the READ
   `/tmp` fills, pytest reports mass failures that look like real regressions rather than an out-of-space error.
   `scripts/clear_dev_scratch.py` clears only known-disposable paths (never a bare `/tmp/*` sweep) and skips both the running session and
   anything under two days old, so a concurrent session is safe. `--dry-run` shows what would go.
+- **Browser tests** — `make test-browser` runs `tests/browser/`: a seeded server per test, driven by Chromium (install it once with
+  `uv run playwright install chromium`). They cover behavior in `static/js/app.js` that loses data or changes read state; layout is
+  checked by screenshot. `make test` skips them, and CI runs them as their own job.
 - **CI** — GitHub Actions runs the suite on Python 3.15 for every pull request and push to `main`
   ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)). Dependencies install from the locked `uv.lock` (`uv sync --frozen`), and
   any `DeprecationWarning` is an error.

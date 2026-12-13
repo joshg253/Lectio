@@ -401,7 +401,10 @@ def _load_local_env(env_path: str | Path | None = None) -> None:
     """Load simple KEY=VALUE pairs from a .env file into os.environ if not already set.
 
     This is intentionally minimal (no interpolation) and avoids adding a dependency.
+    ``LECTIO_SKIP_DOTENV=1`` loads nothing, for throwaway instances that must not inherit real credentials.
     """
+    if os.getenv("LECTIO_SKIP_DOTENV") == "1":
+        return
     candidates = []
     if env_path:
         candidates.append(Path(env_path))
