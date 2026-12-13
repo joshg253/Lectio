@@ -129,3 +129,25 @@ def test_backdrop_rule_reads_whole_class_names(attrs, backdrop):
     service = LeadImageService.__new__(LeadImageService)
     svg = f'<svg {attrs} viewBox="0 0 217 268"><path d="M0 0L9 9"/></svg>'
     assert service._is_decorative_inline_svg(svg) is backdrop
+
+
+def test_semicolons_inside_quotes_do_not_split_a_declaration():
+    svg = '<svg viewBox="0 0 9 9"><text style="font-family:\'a;fill:red;b\', serif; stroke:blue">a</text></svg>'
+    cleaned = svg_sanitize.sanitize_svg(svg)
+    assert cleaned is not None
+    assert 'fill="red"' not in cleaned
+    assert "a;fill:red;b" in cleaned and 'stroke="blue"' in cleaned
+
+
+def test_important_declaration_is_not_overridden_by_a_later_one():
+    cleaned = svg_sanitize.sanitize_svg('<svg viewBox="0 0 9 9"><path d="M0 0L9 9" style="fill:red !important; fill:blue"/></svg>')
+    assert cleaned is not None
+    assert 'fill="red"' in cleaned
+
+
+def test_paint_on_an_unsupported_wrapper_still_reaches_its_shapes():
+    svg = '<svg viewBox="0 0 9 9"><a href="https://x.invalid/" style="fill:red"><path d="M0 0L9 9"/></a></svg>'
+    cleaned = svg_sanitize.sanitize_svg(svg)
+    assert cleaned is not None
+    assert '<g fill="red"><path' in cleaned
+    assert "x.invalid" not in cleaned

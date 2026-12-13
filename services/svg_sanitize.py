@@ -209,16 +209,27 @@ def _attr_value_safe(value: str) -> bool:
     return True
 
 
+# One ``;``-separated declaration, where a quoted string is one unit; an unterminated quote takes the rest, to be refused below.
+_DECLARATION_RE = re.compile(r"""(?:[^;'"]|'[^']*'|"[^"]*"|['"].*)+""", re.DOTALL)
+
+
 def _lift_style(tag) -> None:
     """Turn the paint and text declarations in ``style`` into attributes; a declaration wins over an attribute, as it does in CSS."""
-    for declaration in str(tag.attrs.get("style", "")).split(";"):
+    important: set[str] = set()
+    for declaration in _DECLARATION_RE.findall(str(tag.attrs.get("style", ""))):
         prop, _, value = declaration.partition(":")
         prop = prop.strip().lower()
-        value = re.sub(r"!\s*important\s*$", "", value.strip(), flags=re.IGNORECASE).strip()
-        # An odd quote means the split on ";" cut through a string.
+        value, marked = re.subn(r"!\s*important\s*$", "", value.strip(), flags=re.IGNORECASE)
+        value = value.strip()
+        # An odd quote means an unterminated string.
         whole = value.count("'") % 2 == 0 and value.count('"') % 2 == 0
-        if prop in _STYLE_PROPERTIES and value and whole and _attr_value_safe(value):
-            tag.attrs[prop] = value
+        if prop not in _STYLE_PROPERTIES or not value or not whole or not _attr_value_safe(value):
+            continue
+        if marked:
+            important.add(prop)
+        elif prop in important:
+            continue
+        tag.attrs[prop] = value
 
 
 def _draws_something(root) -> bool:
@@ -266,8 +277,10 @@ def sanitize_svg(markup: str) -> str | None:
             tag.decompose()
             continue
         if tag is not root and name not in _ALLOWED_TAGS:
-            tag.unwrap()  # keep geometry children, drop the unknown wrapper
-            continue
+            if not any(a == "style" or a in _STYLE_PROPERTIES for a in tag.attrs):
+                tag.unwrap()  # keep geometry children, drop the unknown wrapper
+                continue
+            name = tag.name = "g"  # its children inherit its paint, so it stays as a plain group
         _lift_style(tag)
         for attr_name in list(tag.attrs):
             la = attr_name.lower()
