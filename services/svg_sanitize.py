@@ -19,6 +19,7 @@ Security model (this is the whole point of the feature — "no scripts"):
 
 from __future__ import annotations
 
+import re
 from urllib.parse import quote
 
 # Presentation/structure elements we keep. Everything else (including the
@@ -113,6 +114,12 @@ _ALLOWED_ATTRS = frozenset(
         "color",
         "stop-color",
         "stop-opacity",
+        "text-anchor",
+        "dominant-baseline",
+        "font-family",
+        "font-size",
+        "font-weight",
+        "font-style",
         "gradientunits",
         "gradienttransform",
         "spreadmethod",
@@ -125,17 +132,73 @@ _ALLOWED_ATTRS = frozenset(
     }
 )
 
+# The allowed attributes that are also CSS properties. ``style`` itself is dropped, but art drawn through it (Pikchr diagrams, for one)
+# paints solid black, with its labels out of place, without these, so their declarations are carried over to the attributes.
+_STYLE_PROPERTIES = frozenset(
+    {
+        "fill",
+        "fill-rule",
+        "fill-opacity",
+        "clip-rule",
+        "clip-path",
+        "stroke",
+        "stroke-width",
+        "stroke-linecap",
+        "stroke-linejoin",
+        "stroke-dasharray",
+        "stroke-dashoffset",
+        "stroke-opacity",
+        "stroke-miterlimit",
+        "opacity",
+        "color",
+        "stop-color",
+        "stop-opacity",
+        "text-anchor",
+        "dominant-baseline",
+        "font-family",
+        "font-size",
+        "font-weight",
+        "font-style",
+    }
+)
+
+# The case-sensitive names among the allowed ones. Stored entry bodies have been through an HTML parser, which lowercases them: a browser
+# restores the case inline, but a standalone image is XML and ignores ``viewbox`` or ``<lineargradient>``.
+_CASED_NAMES: dict[str, str] = {
+    name.lower(): name
+    for name in (
+        "linearGradient",
+        "radialGradient",
+        "clipPath",
+        "viewBox",
+        "preserveAspectRatio",
+        "gradientUnits",
+        "gradientTransform",
+        "spreadMethod",
+        "clipPathUnits",
+        "maskUnits",
+        "maskContentUnits",
+        "markerWidth",
+        "markerHeight",
+    )
+}
+
 # Default color so a ``currentColor``-driven monochrome icon stays visible in a
 # standalone <img> (which has no parent to inherit from). Mid-gray reads on both
 # light and dark thumbnail slots; theming it is a future refinement.
 _CURRENT_COLOR_FALLBACK = "#888"
+
+_SHAPES = ("path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text")
 
 _MAX_SVG_BYTES = 64_000  # cap; oversized inline SVGs are almost never real thumbnails
 
 
 def _attr_value_safe(value: str) -> bool:
     """Reject any ``url(...)`` that points outside the document (only ``url(#id)``
-    internal fragment references are allowed)."""
+    internal fragment references are allowed). A backslash is refused outright: browsers read attributes as CSS, where ``\\75rl(``
+    spells ``url(``."""
+    if "\\" in value:
+        return False
     low = value.lower()
     idx = low.find("url(")
     while idx != -1:
@@ -144,6 +207,27 @@ def _attr_value_safe(value: str) -> bool:
             return False
         idx = low.find("url(", idx + 4)
     return True
+
+
+def _lift_style(tag) -> None:
+    """Turn the paint and text declarations in ``style`` into attributes; a declaration wins over an attribute, as it does in CSS."""
+    for declaration in str(tag.attrs.get("style", "")).split(";"):
+        prop, _, value = declaration.partition(":")
+        prop = prop.strip().lower()
+        value = re.sub(r"!\s*important\s*$", "", value.strip(), flags=re.IGNORECASE).strip()
+        # An odd quote means the split on ";" cut through a string.
+        whole = value.count("'") % 2 == 0 and value.count('"') % 2 == 0
+        if prop in _STYLE_PROPERTIES and value and whole and _attr_value_safe(value):
+            tag.attrs[prop] = value
+
+
+def _draws_something(root) -> bool:
+    """True when a shape is outside the containers that only define things, so a hidden sprite sheet isn't taken for a picture."""
+    definitions = {"symbol", "defs", "clippath", "mask", "marker"}
+    return any(
+        (tag.name or "").lower() in _SHAPES and not any((parent.name or "").lower() in definitions for parent in tag.parents)
+        for tag in root.find_all(True)
+    )
 
 
 def sanitize_svg(markup: str) -> str | None:
@@ -184,6 +268,7 @@ def sanitize_svg(markup: str) -> str | None:
         if tag is not root and name not in _ALLOWED_TAGS:
             tag.unwrap()  # keep geometry children, drop the unknown wrapper
             continue
+        _lift_style(tag)
         for attr_name in list(tag.attrs):
             la = attr_name.lower()
             keep = (
@@ -195,6 +280,9 @@ def sanitize_svg(markup: str) -> str | None:
             )
             if not keep:
                 del tag.attrs[attr_name]
+            elif la in _CASED_NAMES:
+                tag.attrs[_CASED_NAMES[la]] = tag.attrs.pop(attr_name)
+        tag.name = _CASED_NAMES.get(name, tag.name)
 
     # Re-fetch root attrs after the scrub above.
     if root.name is None or root.name.lower() != "svg":
@@ -232,7 +320,7 @@ def sanitize_svg(markup: str) -> str | None:
     if not rebuilt or len(rebuilt.encode("utf-8")) > _MAX_SVG_BYTES:
         return None
     # A sanitized shell with no drawing primitives isn't a real image.
-    if not any(t in rebuilt.lower() for t in ("<path", "<rect", "<circle", "<ellipse", "<line", "<polyline", "<polygon", "<text")):
+    if not any(f"<{shape}" in rebuilt.lower() for shape in _SHAPES):
         return None
     return rebuilt
 
@@ -241,5 +329,10 @@ def svg_to_data_uri(markup: str) -> str | None:
     """Sanitize ``markup`` and return a ``data:image/svg+xml`` URI, or ``None``."""
     cleaned = sanitize_svg(markup)
     if cleaned is None:
+        return None
+    # Only for a standalone image: in a body, a definitions-only SVG can feed gradients or clip paths to another one.
+    from bs4 import BeautifulSoup
+
+    if not _draws_something(BeautifulSoup(cleaned, "xml")):
         return None
     return "data:image/svg+xml," + quote(cleaned, safe="")

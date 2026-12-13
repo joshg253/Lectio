@@ -955,6 +955,17 @@ one-time backfill script, not yet built) to recover. What it does prevent is
 the number growing further: every DeviantArt entry ingested from now on gets
 pinned before its token can die unread.
 
+## Inline SVG has two lives
+
+The stored body keeps the `<svg>` inline; the thumbnail rebuilds the same markup as a standalone `data:` image, which is XML.
+
+- The body has been through an HTML parser, so `svg_sanitize` restores the case-sensitive names (`viewBox`, `linearGradient`, ...).
+- `style` is dropped, but its paint and text declarations are first carried over to attributes; without them art drawn through `style`
+  paints solid black. Bodies stored before this stay stripped until the feed re-sends them.
+- A thumbnail must draw something itself: a sprite sheet (shapes only inside `symbol`, `defs`, `clipPath`, `mask` or `marker`) or a
+  `-bg`/`_bg` backdrop frame is passed over.
+- Browsers read SVG attributes as CSS, so any value with a backslash is dropped: `\75rl(` spells `url(`.
+
 ## Rendering an entry's markup
 
 > Moved from `tenancy.md`'s security list on 2026-08-13.

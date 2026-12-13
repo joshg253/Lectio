@@ -22,11 +22,6 @@ None open.
 
 ## Tier 3 — sized, ready to build
 
-### Inline SVG in feed content is mangled at ingest
-
-feedparser mishandles self-closing tags, so any feed shipping inline SVG art renders as a flat color block. Fix: re-parse SVG subtrees as XML at
-ingest. Real bug with a known fix; build when wanted.
-
 ### Similar-feeds Combine refuses when every candidate is failing
 
 The similar-feeds utility's Compare → Combine (app.js, "None of these returned valid feed data — nothing to combine") blocks the merge
@@ -233,6 +228,7 @@ filed into a related feed by auto-filing.
 
 ### Small leftovers
 
+- A few page fetches in `services/lead_image_plugins.py` send `User-Agent: Mozilla/5.0` instead of the honest UA (seen 2026-12-12).
 - A manual date set later than receipt is clamped like a feed date; skip the clamp for `entry_date_overrides` rows.
 - The lead-image thumbnail, escalation probe, YouTube and podcast-audio parses omit response headers. They read only URLs, ids or a
   truthiness check; pass `feedparser_response_headers` if one starts reading titles.

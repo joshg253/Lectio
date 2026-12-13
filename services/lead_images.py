@@ -1965,6 +1965,11 @@ class LeadImageService:
 
     _SVG_OPEN_RE = re.compile(r"<svg\b[^>]*>", re.IGNORECASE)
     _SVG_ICON_CLASS_RE = re.compile(r'class\s*=\s*["\'][^"\']*\bicon(?:s|--)?\b', re.IGNORECASE)
+    # A class name ending in -bg / _bg marks a backdrop frame behind other content (related-item cards, for one), not art.
+    # Only as a suffix, and not has-bg / with-bg / no-bg, which describe real content.
+    _SVG_BACKDROP_CLASS_RE = re.compile(
+        r'(?<![\w-])class\s*=\s*["\'](?:[^"\'>]*\s)?(?!(?:has|with|no)[-_])[\w-]+[-_]bg(?=[\s"\'])', re.IGNORECASE
+    )
     # Font Awesome's own marker, added by its JS to every inline icon. Needed
     # because FA icons defeat both other tests: paizo.com's nav chevron is
     # class="fa-lg svg-inline--fa fa-chevron-left" (no "icon" word anywhere)
@@ -1980,7 +1985,7 @@ class LeadImageService:
         open_tag = m.group(0) if m else svg_html
         if self._SVG_ICON_CLASS_RE.search(open_tag):
             return True
-        if self._SVG_FA_CLASS_RE.search(open_tag):
+        if self._SVG_FA_CLASS_RE.search(open_tag) or self._SVG_BACKDROP_CLASS_RE.search(open_tag):
             return True
         # Explicit small pixel size marks a UI glyph. A real inline-SVG hero scales
         # via viewBox and rarely pins a tiny width/height, so we only judge on the
@@ -3500,7 +3505,8 @@ class LeadImageService:
                 _decoded = unquote(image_url[len("data:image/svg+xml,") :])
             except Exception:
                 _decoded = image_url
-            if self._SVG_ICON_CLASS_RE.search(_decoded):
+            _open = self._SVG_OPEN_RE.search(_decoded)
+            if self._SVG_ICON_CLASS_RE.search(_decoded) or (_open and self._SVG_BACKDROP_CLASS_RE.search(_open.group(0))):
                 return False
             return True
         # Reject URLs carrying an unresolved client-side template placeholder —
