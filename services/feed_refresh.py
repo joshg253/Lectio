@@ -7,7 +7,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Iterable
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlparse
 
 import socks  # pysocks — for isinstance checks distinguishing a dead proxy from a refused fetch
@@ -224,6 +224,22 @@ class FeedRefreshService:
             return None
         return self._format_datetime_for_ui(dt)
 
+    def _reader_retry_times(self, feed_urls: list[str]) -> dict[str, float]:
+        """reader's own ``update_after`` per feed. Scheduled runs wait for it, and it doubles on each failed fetch (up to 7 days),
+        so it can be well past Lectio's ``next_retry_at``."""
+        if not feed_urls:
+            return {}
+        times: dict[str, float] = {}
+        with self._get_reader() as reader:
+            for feed_url in feed_urls:
+                try:
+                    feed = reader.get_feed(feed_url, None)
+                    if feed and feed.update_after:
+                        times[feed_url] = feed.update_after.timestamp()
+                except Exception:
+                    self._logger.debug("could not read update_after for %s", feed_url, exc_info=True)
+        return times
+
     def get_problematic_feeds(self, conn: sqlite3.Connection, limit: int = 50) -> list[dict[str, object]]:
         rows = conn.execute(
             """
@@ -247,18 +263,21 @@ class FeedRefreshService:
 
         labels = dict(self.FAILURE_CATEGORIES)
         result: list[dict[str, object]] = []
+        # Another service fills externally synced feeds (a stale failure from before, or on a paused feed, is not a failure to show).
+        rows = [row for row in rows if not self.is_externally_synced(str(row["feed_url"]))]
+        reader_retry = self._reader_retry_times([str(row["feed_url"]) for row in rows])
         for row in rows:
-            if self.is_externally_synced(str(row["feed_url"])):
-                continue  # another service fills these (a stale failure from before, or on a paused feed, is not a failure to show)
             last_error = str(row["last_error"] or "")
             category = self.categorize_failure(last_error)
+            retry_times = [t for t in (row["next_retry_at"], reader_retry.get(str(row["feed_url"]))) if t is not None]
+            next_retry_at = float(max(retry_times)) if retry_times else None
             result.append(
                 {
                     "feed_url": str(row["feed_url"]),
                     "consecutive_failures": int(row["consecutive_failures"] or 0),
-                    "next_retry_at": float(row["next_retry_at"]) if row["next_retry_at"] is not None else None,
+                    "next_retry_at": next_retry_at,
                     "last_failure_at": float(row["last_failure_at"]) if row["last_failure_at"] is not None else None,
-                    "next_retry_display": self.format_retry_epoch_for_ui(row["next_retry_at"]),
+                    "next_retry_display": self.format_retry_epoch_for_ui(next_retry_at),
                     "last_error": last_error,
                     "category": category,
                     "category_label": labels.get(category, "Other"),
@@ -266,6 +285,10 @@ class FeedRefreshService:
                     "acknowledged_at": float(row["acknowledged_at"]) if row["acknowledged_at"] is not None else None,
                 }
             )
+        # The query ordered by Lectio's own retry time; reorder (stably) by the one shown.
+        result.sort(
+            key=lambda r: (r["acknowledged_at"] is not None, cast(float, r["acknowledged_at"] or 0), -cast(float, r["next_retry_at"] or 0))
+        )
         return result
 
     # Fail categories for the Failing Feeds filter. Ordered most-specific first;

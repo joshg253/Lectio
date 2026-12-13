@@ -274,3 +274,44 @@ def test_purge_by_date_keeps_published_within_clamp_slack(configured):
     _backdate_received("slack", "2026-07-01 00:00:00")
     # The cutoff sits between receipt (00:00) and published (00:30): trusting `published` keeps it, clamping would purge it.
     assert main._prune_entries([FEED], published_cutoff=datetime(2026, 7, 1, 0, 15), dry_run=True) == 0
+
+
+def test_folder_properties_ignores_sentinel_dates_in_the_posting_rate(configured):
+    """A missing date stored as the epoch must not stretch the feed's history back to 1970."""
+    with main.get_reader() as reader:
+        reader.add_feed(FEED, exist_ok=True)
+        _seed(reader, entry_id="sentinel", published=datetime(1970, 1, 1, tzinfo=timezone.utc))
+        _seed(reader, entry_id="recent", published=datetime.now(timezone.utc) - timedelta(days=1))
+    with main.get_meta_connection() as conn:
+        conn.execute("INSERT INTO folders (name) VALUES ('Comics')")
+        fid = conn.execute("SELECT id FROM folders WHERE name = 'Comics'").fetchone()[0]
+        conn.execute("INSERT INTO folder_feeds (folder_id, feed_url) VALUES (?, ?)", (fid, FEED))
+
+    assert main.get_folder_properties(fid)["top_feeds"][0]["avg_per_week"] == 2.0
+
+
+@pytest.mark.parametrize(
+    ("failures", "last_error", "expected"),
+    [(3, True, True), (0, False, False), (3, False, False)],  # the last: succeeded since, counter not yet cleared
+)
+def test_feed_properties_cooldown_includes_readers_backoff_for_a_failing_feed(configured, failures, last_error, expected):
+    """reader's longer update_after holds scheduled fetches of a failing feed; after a success it is just pacing."""
+    with main.get_reader() as reader:
+        reader.add_feed(FEED, exist_ok=True)
+        reader._storage.get_db().execute("UPDATE feeds SET update_after = '2099-06-01 00:00:00' WHERE url = ?", (FEED,))
+        if last_error:
+            reader._storage.get_db().execute(
+                "UPDATE feeds SET last_exception = ? WHERE url = ?",
+                ('{"type_name": "reader.exceptions.ParseError", "value_str": "boom", "traceback_str": ""}', FEED),
+            )
+        reader._storage.get_db().commit()
+    with main.get_meta_connection() as conn:
+        conn.execute(
+            "INSERT INTO feed_failure_state (feed_url, consecutive_failures, next_retry_at, last_error) VALUES (?, ?, ?, ?)",
+            (FEED, failures, None, "boom"),
+        )
+
+    props = main.get_feed_properties(FEED)
+
+    assert props["backoff_active"] is expected
+    assert ("2099" in (props["backoff_retry_at"] or "")) is expected

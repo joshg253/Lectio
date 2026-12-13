@@ -129,6 +129,23 @@ class GReaderService:
         pub = entry_effective_date(entry)
         return int(pub.timestamp() * 1_000_000) if pub else 0
 
+    def _stream_key(self, entry) -> tuple[int, str, str]:
+        """Stream order: timestamp, then identity, so entries sharing a timestamp still have one order across pages."""
+        return (self._entry_usec(entry), str(entry.feed_url), str(entry.id))
+
+    def _after_continuation(self, entries: list, continuation: str, oldest_first: bool) -> list:
+        """The sorted *entries* past a ``<usec>_<item id>`` token. A token without a resolvable item cuts on the timestamp alone."""
+        usec_part, _, id_part = continuation.partition("_")
+        try:
+            usec, item_id = int(usec_part), int(id_part or 0)
+        except ValueError:
+            return entries
+        with self._get_meta() as conn:
+            row = conn.execute("SELECT feed_url, entry_id FROM fever_entry_map WHERE id = ?", (item_id,)).fetchone()
+        key = (lambda e: (self._entry_usec(e),)) if row is None else self._stream_key
+        last = (usec,) if row is None else (usec, str(row["feed_url"]), str(row["entry_id"]))
+        return [e for e in entries if (key(e) > last if oldest_first else key(e) < last)]
+
     # ------------------------------------------------------------------ item formatting
 
     def _entry_to_item(
@@ -343,17 +360,10 @@ class GReaderService:
         if start_time or stop_time:
             entries = [e for e in entries if _in_time_range(e, start_time, stop_time)]
 
-        entries.sort(key=self._entry_usec, reverse=not oldest_first)
+        entries.sort(key=self._stream_key, reverse=not oldest_first)
 
         if continuation:
-            try:
-                cont_usec = int(continuation)
-                if oldest_first:
-                    entries = [e for e in entries if self._entry_usec(e) > cont_usec]
-                else:
-                    entries = [e for e in entries if self._entry_usec(e) < cont_usec]
-            except ValueError:
-                pass
+            entries = self._after_continuation(entries, continuation, oldest_first)
 
         page = entries[:count]
         has_more = len(entries) > count
@@ -389,8 +399,9 @@ class GReaderService:
             )
 
         result: dict[str, Any] = {"itemRefs": item_refs}
-        if has_more and page:
-            result["continuation"] = str(self._entry_usec(page[-1]))
+        if has_more:
+            last = page[-1]
+            result["continuation"] = f"{self._entry_usec(last)}_{pair_to_id.get((str(last.feed_url), str(last.id)), 0)}"
         return result
 
     def get_items_contents(self, item_ids: list[str]) -> dict[str, Any]:
