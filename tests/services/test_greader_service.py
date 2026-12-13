@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import pytest
+
 from services.greader import GReaderService
 
 _USERNAME = "alice"
@@ -487,3 +489,41 @@ def test_edit_tag_tag_id_formats(tmp_path):
         mock_reader.reset_mock()
         svc.edit_tag([id_str], ["user/-/state/com.google/read"], [])
         mock_reader.mark_entry_as_read.assert_called_once()
+
+
+@pytest.mark.parametrize("oldest_first", [False, True])
+def test_get_stream_item_ids_continuation_keeps_items_tied_on_timestamp(tmp_path, oldest_first):
+    db = tmp_path / "meta.sqlite"
+    stamp = datetime(2024, 6, 1, tzinfo=timezone.utc)
+    mock_reader = MagicMock()
+    mock_reader.get_feeds.return_value = []
+    mock_reader.get_entries.return_value = [_mock_entry(entry_id=f"tied-{n}", published=stamp) for n in range(5)]
+    svc = _build_service(db, mock_reader)
+
+    seen: list[str] = []
+    continuation = None
+    for _ in range(5):
+        page = svc.get_stream_item_ids(
+            "user/-/state/com.google/reading-list", count=2, continuation=continuation, oldest_first=oldest_first
+        )
+        seen += [ref["id"] for ref in page["itemRefs"]]
+        continuation = page.get("continuation")
+        if not continuation:
+            break
+
+    assert len(seen) == 5
+    assert len(set(seen)) == 5
+
+
+def test_get_stream_item_ids_accepts_a_timestamp_only_continuation(tmp_path):
+    """A client paging across the upgrade still holds the old bare-timestamp token."""
+    old = datetime(2024, 1, 1, tzinfo=timezone.utc)
+    new = datetime(2024, 12, 1, tzinfo=timezone.utc)
+    mock_reader = MagicMock()
+    mock_reader.get_feeds.return_value = []
+    mock_reader.get_entries.return_value = [_mock_entry(entry_id=_ENTRY_ID2, published=new), _mock_entry(published=old)]
+    svc = _build_service(tmp_path / "meta.sqlite", mock_reader)
+
+    result = svc.get_stream_item_ids("user/-/state/com.google/reading-list", continuation=str(int(new.timestamp() * 1_000_000)))
+
+    assert [ref["timestampUsec"] for ref in result["itemRefs"]] == [str(int(old.timestamp() * 1_000_000))]

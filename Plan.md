@@ -18,20 +18,7 @@ None open.
 
 ## Tier 2 — small, decided fixes
 
-### Future-dated entries: remaining gaps
-
-Reader's own per-feed `recent_sort` and the folder-properties `MIN(COALESCE(published, first_updated))` are unclamped. GReader continuation
-uses strict `<`/`>` on the timestamp, so items tied at a page boundary are skipped; tie-break on the item id. The SQL sort/last-post
-expression coalesces a sentinel `published` before `updated`, and its `datetime()` slack drops fractional seconds. A manual date later than
-receipt is clamped; skip the clamp for `entry_date_overrides` rows if that bites.
-
-### Small cleanups
-
-- **Header-less feed parses left as is** — the lead-image thumbnail, escalation probe, YouTube and podcast-audio parses read only URLs, ids or
-  a truthiness check, so a header-only charset can't change their result; pass `feedparser_response_headers` if one starts reading titles.
-
-- **Failed-feeds UI vs reader 3.28 retry time** — unchecked whether the failed-feeds view shows Lectio's own retry time or reader's
-  longer `update_after` (up to 7 days after a ParseError).
+None open.
 
 ## Tier 3 — sized, ready to build
 
@@ -250,6 +237,12 @@ filed into a related feed by auto-filing.
 ## When it bites / when wanted
 
 **Feeds and fetching**
+
+### Small leftovers
+
+- A manual date set later than receipt is clamped like a feed date; skip the clamp for `entry_date_overrides` rows.
+- The lead-image thumbnail, escalation probe, YouTube and podcast-audio parses omit response headers. They read only URLs, ids or a
+  truthiness check; pass `feedparser_response_headers` if one starts reading titles.
 
 ### Redlisten and Reddit feeds
 

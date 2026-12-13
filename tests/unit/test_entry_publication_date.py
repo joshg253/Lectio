@@ -13,11 +13,13 @@ usable date at all.
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import datetime, timezone
 
 import pytest
 
 import main
+from services.entry_dates import _entry_sort_sql
 
 
 class _Entry:
@@ -201,3 +203,22 @@ def test_sql_sort_key_mirrors_the_clamp():
     assert got["within_slack"] == "2026-11-22 23:10:00"
     assert got["updated_later"] == "2026-11-20 09:00:00"
     assert got["undated"] == "2026-11-05 00:00:00"
+
+
+@pytest.mark.parametrize(
+    ("published", "updated", "first_updated", "expected"),
+    [
+        # A missing-date sentinel must not beat a real <updated> or the received time.
+        ("1970-01-01 00:00:00", "2026-03-04 05:00:00", "2026-05-01 00:00:00", "2026-03-04 05:00:00"),
+        ("0001-01-01 00:00:00", None, "2026-05-01 00:00:00", "2026-05-01 00:00:00"),
+        (None, "1970-01-01 00:00:00", "2026-05-01 00:00:00", "2026-05-01 00:00:00"),
+        # Within the future slack by a fraction of a second: not clamped.
+        ("2026-05-01 13:00:00.500000", None, "2026-05-01 12:00:00.700000", "2026-05-01 13:00:00.500000"),
+        ("2026-05-01 13:00:01", None, "2026-05-01 12:00:00", "2026-05-01 12:00:00"),
+    ],
+)
+def test_entry_sort_sql_matches_the_python_date_rules(published, updated, first_updated, expected):
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE entries (published TEXT, updated TEXT, first_updated TEXT)")
+    conn.execute("INSERT INTO entries VALUES (?, ?, ?)", (published, updated, first_updated))
+    assert conn.execute(f"SELECT {_entry_sort_sql()} FROM entries").fetchone()[0] == expected

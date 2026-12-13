@@ -3,7 +3,9 @@ from __future__ import annotations
 import logging
 import sqlite3
 import time
+from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import requests
@@ -1391,3 +1393,76 @@ def test_externally_synced_feeds_never_appear_in_the_failing_list(tmp_path: Path
     conn.commit()
 
     assert [r["feed_url"] for r in service.get_problematic_feeds(_make_conn(db))] == ["https://example.com/feed"]
+
+
+@pytest.mark.parametrize(
+    ("own_retry", "reader_after", "expected"),
+    [
+        (1_900_000_000.0, 1_900_500_000.0, 1_900_500_000.0),  # reader backs off longer: show that
+        (1_900_000_000.0, 1_800_000_000.0, 1_900_000_000.0),
+        (1_900_000_000.0, None, 1_900_000_000.0),
+    ],
+)
+def test_get_problematic_feeds_shows_the_later_of_both_retry_times(tmp_path: Path, own_retry, reader_after, expected):
+    db_path = tmp_path / "meta.sqlite"
+    feed_url = "https://example.com/problem.xml"
+    update_after = None if reader_after is None else datetime.fromtimestamp(reader_after, tz=timezone.utc)
+
+    class _BackoffReader(_FakeReader):
+        def get_feed(self, feed_url: str, default=None):
+            return SimpleNamespace(update_after=update_after, last_exception="boom")
+
+    reader = _BackoffReader()
+    service = _build_service(db_path, reader, [], [])
+
+    with _make_conn(db_path) as conn:
+        conn.execute("INSERT INTO folder_feeds(folder_id, feed_url) VALUES (?, ?)", (1, feed_url))
+        conn.execute(
+            "INSERT INTO feed_failure_state(feed_url, consecutive_failures, next_retry_at, last_error) VALUES (?, ?, ?, ?)",
+            (feed_url, 2, own_retry, "bad feed"),
+        )
+        rows = service.get_problematic_feeds(conn)
+
+    assert rows[0]["next_retry_at"] == expected
+
+
+def test_get_problematic_feeds_orders_by_the_retry_time_shown(tmp_path: Path):
+    db_path = tmp_path / "meta.sqlite"
+    later = datetime.fromtimestamp(1_950_000_000.0, tz=timezone.utc)
+
+    class _BackoffReader(_FakeReader):
+        def get_feed(self, feed_url: str, default=None):
+            return SimpleNamespace(update_after=later if feed_url.endswith("/a") else None, last_exception="boom")
+
+    service = _build_service(db_path, _BackoffReader(), [], [])
+    with _make_conn(db_path) as conn:
+        for feed_url, own_retry in (("https://example.com/a", 1_900_000_000.0), ("https://example.com/b", 1_920_000_000.0)):
+            conn.execute("INSERT INTO folder_feeds(folder_id, feed_url) VALUES (?, ?)", (1, feed_url))
+            conn.execute(
+                "INSERT INTO feed_failure_state(feed_url, consecutive_failures, next_retry_at, last_error) VALUES (?, ?, ?, ?)",
+                (feed_url, 2, own_retry, "bad feed"),
+            )
+        rows = service.get_problematic_feeds(conn)
+
+    assert [r["feed_url"] for r in rows] == ["https://example.com/a", "https://example.com/b"]
+
+
+def test_get_problematic_feeds_ignores_readers_pacing_after_a_success(tmp_path: Path):
+    """No recorded error: update_after is ordinary pacing, even while the failure counter is not yet cleared."""
+    db_path = tmp_path / "meta.sqlite"
+    later = datetime.fromtimestamp(1_950_000_000.0, tz=timezone.utc)
+
+    class _PacingReader(_FakeReader):
+        def get_feed(self, feed_url: str, default=None):
+            return SimpleNamespace(update_after=later, last_exception=None)
+
+    service = _build_service(db_path, _PacingReader(), [], [])
+    with _make_conn(db_path) as conn:
+        conn.execute("INSERT INTO folder_feeds(folder_id, feed_url) VALUES (?, ?)", (1, "https://example.com/a"))
+        conn.execute(
+            "INSERT INTO feed_failure_state(feed_url, consecutive_failures, next_retry_at, last_error) VALUES (?, ?, ?, ?)",
+            ("https://example.com/a", 2, 1_900_000_000.0, "bad feed"),
+        )
+        rows = service.get_problematic_feeds(conn)
+
+    assert rows[0]["next_retry_at"] == 1_900_000_000.0

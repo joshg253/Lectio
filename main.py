@@ -10259,6 +10259,10 @@ def get_feed_properties(feed_url: str) -> dict:
         )
         _feed_failures = int(_feed_backoff_row["consecutive_failures"]) if _feed_backoff_row else 0
         _domain_failures = int(_domain_backoff_row["consecutive_failures"]) if _domain_backoff_row else 0
+        # reader's update_after also holds scheduled fetches and doubles on each failure; on a healthy feed it is only pacing.
+        _update_after = getattr(feed_obj, "update_after", None)
+        if _feed_failures and _update_after and getattr(feed_obj, "last_exception", None):
+            _feed_next_retry = max(_feed_next_retry or 0.0, _update_after.timestamp())
         _effective_next_retry = max(f for f in [_feed_next_retry or 0.0, _domain_next_retry or 0.0]) or None
         _backoff_active = bool(_effective_next_retry and _effective_next_retry > _now_ts)
         _backoff_domain_driven = _backoff_active and (_domain_next_retry or 0.0) > (_feed_next_retry or 0.0)
@@ -10476,10 +10480,9 @@ def get_folder_properties(folder_id: int) -> dict:
     # unread count, and the oldest date per feed. (`newest` was computed the
     # same expensive way and never read.)
     #
-    # `coalesce(published, first_updated)` is the expression the entry sort
-    # window already uses, for the same reason: an entry with no published date
-    # should fall back to when reader first saw it rather than sort as NULL.
-    # The trade is that `oldest` no longer honours per-entry date overrides,
+    # `oldest` uses the entry sort expression, so a missing-date sentinel or a
+    # future date can't distort it and an undated entry falls back to when
+    # reader first saw it rather than to NULL. The trade is that `oldest` no longer honours per-entry date overrides,
     # and it feeds only the articles-per-week estimate below.
     def _as_utc(raw) -> datetime | None:
         if not raw:
@@ -10501,7 +10504,7 @@ def get_folder_properties(folder_id: int) -> dict:
             rows = db.execute(
                 f"""
                 SELECT feed, COUNT(*), SUM(CASE WHEN read THEN 0 ELSE 1 END),
-                       MIN(COALESCE(published, first_updated))
+                       MIN({_ENTRY_SORT_SQL})
                 FROM entries WHERE feed IN ({placeholders}) GROUP BY feed
                 """,
                 chunk,

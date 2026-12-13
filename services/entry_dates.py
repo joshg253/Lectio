@@ -63,12 +63,17 @@ _FUTURE_DATE_SLACK = timedelta(hours=1)
 
 
 def _entry_sort_sql(prefix: str = "") -> str:
-    """SQL mirror of entry_publication_date's feed tiers, including `_clamp_to_received` (a `published` more than the slack past
-    `first_updated` sorts as `first_updated`). Only `published` is clamped: `updated` legitimately advances after first fetch."""
-    p, f = f"{prefix}published", f"{prefix}first_updated"
+    """SQL mirror of entry_publication_date's feed tiers, including `real_published_date` (a sentinel counts as missing) and
+    `_clamp_to_received` (a `published` more than the slack past `first_updated` sorts as `first_updated`). Only `published` is
+    clamped: `updated` legitimately advances after first fetch."""
+    p, u, f = f"{prefix}published", f"{prefix}updated", f"{prefix}first_updated"
+    cutoff = f"'{_SENTINEL_DATE_BEFORE:%Y-%m-%d}'"
+    # 'subsec' keeps milliseconds: without it the fraction is dropped and a value just inside the slack is clamped. strftime('%f')
+    # does the same about 2.5x slower, which shows on a full-library sort.
+    latest = f"datetime({f}, '+{int(_FUTURE_DATE_SLACK.total_seconds())} seconds', 'subsec')"
     return (
-        f"CASE WHEN {p} IS NOT NULL AND {p} > datetime({f}, '+{int(_FUTURE_DATE_SLACK.total_seconds())} seconds') THEN {f} "
-        f"ELSE coalesce({p}, {prefix}updated, {f}) END"
+        f"CASE WHEN {p} > {latest} THEN {f} "
+        f"ELSE coalesce(CASE WHEN {p} >= {cutoff} THEN {p} END, CASE WHEN {u} >= {cutoff} THEN {u} END, {f}) END"
     )
 
 
