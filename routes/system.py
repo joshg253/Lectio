@@ -1062,19 +1062,27 @@ def remove_email_contact_route(contact_id: int = Form(...)):
 # ---------------------------------------------------------------------------
 
 
+# OPML 2.0 requires non-standard attributes to be namespaced.
+OPML_NS = "https://github.com/joshg253/Lectio"
+_OPML_REFRESH_MINUTES = f"{{{OPML_NS}}}refreshMinutes"
+# The intervals the folder dropdowns offer; any other value would show there as "Global".
+FOLDER_CADENCE_CHOICES = frozenset({1, 2, 5, 10, 15, 30, 60, 120, 360, 720, 1440})
+ET.register_namespace("lectio", OPML_NS)
+
+
 def export_opml_text(conn) -> str:
     rows = conn.execute(
         """
-        WITH RECURSIVE tree(id, name, parent_id, path) AS (
-            SELECT id, name, parent_id, name as path
+        WITH RECURSIVE tree(id, name, parent_id, path, cadence_minutes) AS (
+            SELECT id, name, parent_id, name as path, cadence_minutes
             FROM folders
             WHERE parent_id IS NULL
             UNION ALL
-            SELECT f.id, f.name, f.parent_id, t.path || ' / ' || f.name
+            SELECT f.id, f.name, f.parent_id, t.path || ' / ' || f.name, f.cadence_minutes
             FROM folders f
             JOIN tree t ON f.parent_id = t.id
         )
-        SELECT id, name, parent_id FROM tree ORDER BY path
+        SELECT id, name, parent_id, cadence_minutes FROM tree ORDER BY path
         """
     ).fetchall()
 
@@ -1082,6 +1090,7 @@ def export_opml_text(conn) -> str:
         int(row["id"]): {
             "name": row["name"],
             "parent_id": row["parent_id"],
+            "cadence_minutes": row["cadence_minutes"],
             "children": [],
             "feeds": [],
         }
@@ -1118,7 +1127,9 @@ def export_opml_text(conn) -> str:
         if folder_id != root_id:
             node = ET.SubElement(parent, "outline", text=str(data.get("name", "")), title=str(data.get("name", "")))
         else:
-            node = parent
+            node = parent  # All Feeds is <body> itself
+        if data["cadence_minutes"]:
+            node.set(_OPML_REFRESH_MINUTES, str(data["cadence_minutes"]))
 
         for feed_url in data["feeds"]:
             ET.SubElement(
@@ -1162,6 +1173,15 @@ def import_opml(conn, opml_data: bytes) -> int:
         if cursor.lastrowid is None:
             raise RuntimeError("Could not determine id for inserted folder.")
         return int(cursor.lastrowid)
+
+    def restore_refresh_interval(outline: ET.Element, folder_id: int) -> None:
+        """Fill in a folder's custom interval from the file, never replacing one already set."""
+        try:
+            minutes = int(outline.attrib.get(_OPML_REFRESH_MINUTES, ""))
+        except ValueError:
+            return
+        if minutes in FOLDER_CADENCE_CHOICES:
+            conn.execute("UPDATE folders SET cadence_minutes = ? WHERE id = ? AND cadence_minutes IS NULL", (minutes, folder_id))
 
     # Track feeds already assigned to a folder (including existing subscriptions).
     #
@@ -1212,10 +1232,12 @@ def import_opml(conn, opml_data: bytes) -> int:
             if may_create_folder and folder_name:
                 # Lectio keeps a single folder level below the root.
                 folder_id = ensure_folder(folder_name, root_id)
+                restore_refresh_interval(outline, folder_id)
 
             for child in outline.findall("outline"):
                 walk(child, folder_id, False)
 
+        restore_refresh_interval(body, root_id)
         for outline in body.findall("outline"):
             walk(outline, root_id, True)
 

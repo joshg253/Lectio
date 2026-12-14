@@ -18,7 +18,9 @@ subscriptions rather than on any per-URL uniqueness.
 
 from __future__ import annotations
 
+import re
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -33,7 +35,7 @@ def conn(monkeypatch):
     c.executescript(
         """
         CREATE TABLE folders (id INTEGER PRIMARY KEY AUTOINCREMENT,
-                              name TEXT NOT NULL, parent_id INTEGER);
+                              name TEXT NOT NULL, parent_id INTEGER, cadence_minutes INTEGER);
         CREATE TABLE folder_feeds (folder_id INTEGER NOT NULL, feed_url TEXT NOT NULL,
                                    PRIMARY KEY (folder_id, feed_url));
         """
@@ -126,3 +128,78 @@ def test_non_http_entries_are_refused(conn):
     )
     assert imported == 0
     assert added == []
+
+
+def _cadences(conn) -> dict[str, int | None]:
+    return {row["name"]: row["cadence_minutes"] for row in conn.execute("SELECT name, cadence_minutes FROM folders")}
+
+
+def test_folder_refresh_intervals_survive_a_restore(conn):
+    """Export, lose the folders, import: custom intervals come back, All Feeds included."""
+    conn, _ = conn
+    conn.execute("UPDATE folders SET cadence_minutes = 720 WHERE id = 1")
+    conn.execute("UPDATE folders SET cadence_minutes = 15 WHERE id = 2")
+    conn.execute("INSERT INTO folders (id, name, parent_id) VALUES (3, 'News', 1)")
+    conn.execute("INSERT INTO folder_feeds VALUES (2, 'https://jvns.ca/atom.xml')")
+    exported = system_routes.export_opml_text(conn)
+
+    conn.execute("DELETE FROM folder_feeds")
+    conn.execute("DELETE FROM folders WHERE id != 1")
+    conn.execute("UPDATE folders SET cadence_minutes = NULL")
+    system_routes.import_opml(conn, exported.encode())
+
+    assert _cadences(conn) == {"All Feeds": 720, "Comics": 15, "News": None}
+
+
+def test_import_does_not_overwrite_an_interval_already_set(conn):
+    conn, _ = conn
+    conn.execute("UPDATE folders SET cadence_minutes = 15 WHERE id IN (1, 2)")
+    exported = system_routes.export_opml_text(conn)
+    conn.execute("UPDATE folders SET cadence_minutes = 60 WHERE id IN (1, 2)")
+
+    system_routes.import_opml(conn, exported.encode())
+
+    assert _cadences(conn) == {"All Feeds": 60, "Comics": 60}
+
+
+@pytest.mark.parametrize("value", ["0", "-5", "soon", "", "45", "10000", "9" * 30])
+def test_import_ignores_an_unusable_interval(conn, value):
+    conn, _ = conn
+    opml = f'<opml version="1.0" xmlns:l="{system_routes.OPML_NS}"><body><outline text="Comics" l:refreshMinutes="{value}"/></body></opml>'
+
+    system_routes.import_opml(conn, opml.encode())
+
+    assert _cadences(conn)["Comics"] is None
+
+
+def test_an_interval_fills_an_existing_folder_that_has_none(conn):
+    conn, _ = conn
+    opml = f'<opml xmlns:l="{system_routes.OPML_NS}"><body><outline text="Comics" l:refreshMinutes="30"/></body></opml>'
+
+    system_routes.import_opml(conn, opml.encode())
+
+    assert _cadences(conn)["Comics"] == 30
+
+
+def test_a_nested_outline_interval_is_not_applied_to_its_parent(conn):
+    conn, _ = conn
+    nested = '<outline text="Sub" l:refreshMinutes="30"/>'
+    opml = f'<opml xmlns:l="{system_routes.OPML_NS}"><body><outline text="Comics">{nested}</outline></body></opml>'
+
+    system_routes.import_opml(conn, opml.encode())
+
+    assert _cadences(conn) == {"All Feeds": None, "Comics": None}
+
+
+def test_import_accepts_exactly_the_intervals_the_folder_dropdowns_offer():
+    """A value a dropdown cannot show would read as "Global" there."""
+    templates = Path(main.__file__).parent / "templates"
+    modal = (templates / "_folder_properties_modal.html").read_text()
+    modal = modal.split('id="folder-prop-cadence"')[1].split("</select>")[0]
+    table = (templates / "_settings_feeds_folders.html").read_text()
+    table = table.split("set cadence_options =")[1].split("%}")[0]
+
+    offered_in_modal = {int(v) for v in re.findall(r'value="(\d+)"', modal)} - {0}
+    offered_in_table = {int(v) for v in re.findall(r"\((\d+),", table)} - {0}
+
+    assert offered_in_modal == offered_in_table == system_routes.FOLDER_CADENCE_CHOICES

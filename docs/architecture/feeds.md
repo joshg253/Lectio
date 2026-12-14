@@ -22,6 +22,11 @@ Subscribing, fetching, deduplicating, combining and removing feeds.
 
 The same bug shipped, unnoticed, in every OTHER importer this section says is "wired into" `canonical_feed_url` — the paragraph above describes the intent, not what the code did until 2026-08-24. `_inoreader_drip_step`'s subscriptions phase, `_run_import_loop`, `inoreader_import_json`, and `_apply_migration_items` all canonicalized the incoming URL and then checked it against a raw `{f.url for f in reader.get_feeds()}` set — same gap as OPML, just against `reader.get_feeds()` instead of `folder_feeds`. Caught when a nightly Inoreader drip re-added subscriptions whose stored URL predated canonicalization. Worse than OPML's case: the drip step's label/starred phases and the migration applier's tagging phase also use the (wrongly uncanonicalized) URL to look up the entry to tag/star, via `_api_resolve_entry`'s 3-pass lookup — a miss there doesn't just fail silently, it falls through to `add_entry` synthesis and creates a duplicate *entry* under the new duplicate feed. `_canonical_feed_url_lookup(reader)` (a canonical→stored-URL map, built once per import batch) and `_resolve_feed_url(url, lookup)` are the shared fix: every add-feed pre-check and every entry lookup in these four importers now resolves through the *stored* URL, not just the freshly-canonicalized one.
 
+**Folder refresh intervals round-trip.** `folders.cadence_minutes` is written as a namespaced `lectio:refreshMinutes` attribute on the
+folder's outline (`<body>` for All Feeds; OPML 2.0 requires a namespace for extensions). `import_opml` fills it only where the folder has
+none, so a restore brings it back and re-importing an old file never overrides a current setting. A value the folder dropdowns don't offer
+is ignored.
+
 ## Duplicate entry suppression
 
 All matching lives in `services/dedup.py`. The deduplicate rule's preview (`_dry_run_dedup`) and Run Now (`_run_now_dedup`) are thin

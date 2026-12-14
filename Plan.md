@@ -34,11 +34,6 @@ is a hidden field. Parts in rough value order; build 1 first, then 6 and 4:
 5. A "Check feed" step after creating: titles that are URLs, empty bodies, identical thumbnails across entries.
 6. No edit UI for `content_selector` on an existing feed (a direct DB edit today); a "Page Feed" tab in Feed Properties.
 
-### OPML export/import keeps each folder's refresh interval (2026-11-02)
-
-Seen in FreshRSS 1.30. Lectio has a global default and a per-folder interval (`folders.cadence_minutes`), no per-feed one. Write the folder
-interval on its OPML outline and read it back on import, so a restore doesn't reset custom intervals.
-
 ### Replace hardcoded colors with theme variables (2026-11-22)
 
 `static/style.css` and `reader.css` hold roughly 430 hex colors outside variable definitions, while `static/themes/light.css` and `dark.css`
