@@ -9,6 +9,8 @@ import time
 from contextlib import contextmanager
 from types import SimpleNamespace
 
+import pytest
+
 from services import full_content_fetch as fcf
 from services.reader_api import ReaderApi
 
@@ -225,3 +227,22 @@ def test_reader_hook_reports_new_only_on_first_sight(tmp_path):
     finally:
         r.close()
     assert [e for e in seen if e[1]] == [("g1", True), ("g2", True)]
+
+
+@pytest.mark.parametrize("column", ["fetch_full_content", "capture_page_topics", "image_overlay"])
+def test_a_folder_toggle_reaches_feeds_in_subfolders(tmp_path, column):
+    connect = _meta(tmp_path)
+    with connect() as c:
+        if column != "fetch_full_content":
+            fcf.ensure_toggle_columns(c, column)
+        c.execute("INSERT INTO folders (id, name, parent_id) VALUES (2, 'Sub', 1), (3, 'SubSub', 2), (4, 'Sibling', 1)")
+        c.execute("INSERT INTO folder_feeds VALUES (3, ?), (4, ?)", (FEED, OTHER))
+        c.execute(f"UPDATE folders SET {column} = 1 WHERE id = 2")
+    with connect() as c:
+        assert fcf.folder_enabled(c, FEED, column) is True  # ticked on the parent of the feed's folder
+        assert fcf.folder_enabled(c, OTHER, column) is False  # not on a sibling branch
+    with connect() as c:
+        c.execute(f"UPDATE folders SET {column} = NULL WHERE id = 2")
+        c.execute(f"UPDATE folders SET {column} = 1 WHERE id = 1")
+    with connect() as c:
+        assert fcf.folder_enabled(c, FEED, column) is True  # ticked two levels up

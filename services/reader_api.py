@@ -16,6 +16,7 @@ from reader import EntryUpdateStatus, make_reader
 from reader._storage import Storage as _ReaderStorage
 
 from services import bot_challenge, flaresolverr, reader_sanitize
+from services.user_agents import HONEST_USER_AGENT
 
 LOGGER = logging.getLogger("lectio")
 
@@ -146,7 +147,7 @@ class _ExtraReaderKwargs(TypedDict, total=False):
 
 
 # Honest default identity for feed fetches — names the app + links the repo.
-_HONEST_USER_AGENT = "Lectio/0.1 (+https://github.com/joshg253/Lectio)"
+_HONEST_USER_AGENT = HONEST_USER_AGENT
 # Browser identity used ONLY for feeds an honest fetch was refused on (403/415/
 # 429/503/hang). A full header set, not just the UA — some WAFs (e.g. nginx 415)
 # sniff for Sec-Fetch-*/Accept-Language, not the UA alone. Applied via a per-feed

@@ -67,6 +67,7 @@ from services import publish_date as publish_date_service
 from services.entry_dates import (  # noqa: F401  (re-exported: tests and callers use main.<name>)
     _ENTRY_SORT_SQL,
     _FUTURE_DATE_SLACK,
+    MANUAL_DATE_MARK,
     _clamp_to_received,
     _entry_sort_sql,
     entry_effective_date,
@@ -109,6 +110,7 @@ from services.lead_images import LeadImageService, upgrade_image_size_param
 from services.reader_api import ReaderApi
 from services.starred_archive import StarredArchiveService
 from services.youtube import YouTubeDurationService
+from services.user_agents import HONEST_USER_AGENT
 from services.websub import WebSubService
 from services.fever import FeverService
 from services.greader import GReaderService
@@ -725,7 +727,7 @@ READABILITY_USER_AGENT = "Lectio/0.1 (+https://localhost)"
 # Honest identifier for outbound fetches — names the app and links to the repo,
 # the good-citizen behavior some hosts (e.g. rachelbythebay.com) explicitly
 # reward. This is the DEFAULT for podcast discovery/borrow fetches.
-LECTIO_HONEST_USER_AGENT = "Lectio/0.1 (+https://github.com/joshg253/Lectio)"
+LECTIO_HONEST_USER_AGENT = HONEST_USER_AGENT
 # Some podcast-host feeds (Buzzsprout, Libsyn, …) sit behind Cloudflare, which
 # 403s any non-browser UA. We escalate to this browser UA ONLY after the honest
 # request is actually refused (see _polite_safe_get) — never preemptively, so we

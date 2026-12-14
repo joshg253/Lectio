@@ -29,6 +29,9 @@ ignored — that list is what keeps this a capture of named file types rather th
 a crawl of every link on the page. Files on a separate asset domain are fine,
 which is the normal case.
 
+**Folder switches reach subfolders.** Full content, page topics and full-screen images ticked on a folder (All Feeds included) apply to
+every folder under it. A feed's own setting still wins.
+
 **Images full screen.** Turn on "Open article images full screen on click" in Folder Properties, or per feed in Feed Properties → Content
 (a feed's own setting wins). A click on an article image then opens it over the whole app, in Read Mode too, instead of following its link;
 X, Esc or a click outside the picture closes it. It fits the width and scrolls, so a tall strip stays readable. Ctrl, Cmd and middle click

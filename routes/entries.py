@@ -226,6 +226,7 @@ from main import (
     view_kept_scope,
 )
 from services import entry_content, tenancy
+from services.entry_dates import MANUAL_DATE_MARK
 from services.redirects import local_url
 from services.view_filter import parse_filter_term
 
@@ -796,11 +797,20 @@ def set_entry_date_route(feed_url: str = Form(...), entry_id: str = Form(...), p
         return _set_orphan_entry_date(feed_url, entry_id, published)
     with get_reader() as reader:
         if not published:
+            # The date stays until the feed next updates the entry, but it is no longer a hand-set one. Unmark before dropping the override:
+            # if this fails halfway, the row is still there to re-pin the mark.
+            db = reader._storage.get_db()
+            db.execute(
+                "UPDATE entries SET published = substr(published, 1, 19) WHERE feed = ? AND id = ? AND published LIKE ?",
+                (feed_url, entry_id, f"%{MANUAL_DATE_MARK}"),
+            )
+            db.commit()
             with get_meta_connection() as conn:
                 conn.execute(
                     "DELETE FROM entry_date_overrides WHERE feed_url = ? AND entry_id = ?",
                     (feed_url, entry_id),
                 )
+            invalidate_unread_counts_cache()
             return JSONResponse({"ok": True, "cleared": True})
         try:
             dt = datetime.fromisoformat(published)
@@ -822,7 +832,7 @@ def set_entry_date_route(feed_url: str = Form(...), entry_id: str = Form(...), p
         db = reader._storage.get_db()
         db.execute(
             "UPDATE entries SET published = ? WHERE feed = ? AND id = ?",
-            (stored, feed_url, entry_id),
+            (stored + MANUAL_DATE_MARK, feed_url, entry_id),
         )
         db.commit()
     invalidate_unread_counts_cache()

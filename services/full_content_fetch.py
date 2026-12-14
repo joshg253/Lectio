@@ -56,10 +56,14 @@ def is_enabled_for_feed(conn: sqlite3.Connection, feed_url: str, column: str = "
 
 
 def folder_enabled(conn: sqlite3.Connection, feed_url: str, column: str = "fetch_full_content") -> bool:
+    """True when the feed's folder, or any folder above it up to All Feeds, has *column* ticked."""
     if column not in _TOGGLE_COLUMNS:
         raise ValueError(column)
     row = conn.execute(
-        f"SELECT 1 FROM folder_feeds ff JOIN folders f ON f.id = ff.folder_id WHERE ff.feed_url = ? AND f.{column} = 1 LIMIT 1",
+        "WITH RECURSIVE chain(id) AS ("
+        " SELECT folder_id FROM folder_feeds WHERE feed_url = ?"
+        " UNION SELECT f.parent_id FROM folders f JOIN chain c ON f.id = c.id WHERE f.parent_id IS NOT NULL"
+        f") SELECT 1 FROM folders WHERE id IN (SELECT id FROM chain) AND {column} = 1 LIMIT 1",
         (feed_url,),
     ).fetchone()
     return row is not None
