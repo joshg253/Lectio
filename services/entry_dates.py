@@ -33,7 +33,7 @@ def real_published_date(value: datetime | None) -> datetime | None:
     try:
         # reader stores naive UTC; an aware value may arrive from an override.
         ref = value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
-        return None if ref < _SENTINEL_DATE_BEFORE else value
+        return None if ref < _SENTINEL_DATE_BEFORE and value.microsecond != 1 else value
     except AttributeError, TypeError, ValueError, OverflowError:
         return None
 
@@ -63,7 +63,7 @@ _FUTURE_DATE_SLACK = timedelta(hours=1)
 
 
 # A hand-set date is written to reader's `published` column with this fraction, so the SQL sort and the Python clamp can both tell it from a
-# feed's date without reading the meta DB's override table. It is never clamped to the received time.
+# feed's date without reading the meta DB's override table. It is never clamped to the received time or dropped as a sentinel.
 MANUAL_DATE_MARK = ".000001"
 
 
@@ -78,7 +78,8 @@ def _entry_sort_sql(prefix: str = "") -> str:
     latest = f"datetime({f}, '+{int(_FUTURE_DATE_SLACK.total_seconds())} seconds', 'subsec')"
     return (
         f"CASE WHEN {p} > {latest} AND {p} NOT LIKE '%{MANUAL_DATE_MARK}' THEN {f} "
-        f"ELSE coalesce(CASE WHEN {p} >= {cutoff} THEN {p} END, CASE WHEN {u} >= {cutoff} THEN {u} END, {f}) END"
+        f"ELSE coalesce(CASE WHEN {p} >= {cutoff} OR {p} LIKE '%{MANUAL_DATE_MARK}' THEN {p} END, "
+        f"CASE WHEN {u} >= {cutoff} THEN {u} END, {f}) END"
     )
 
 

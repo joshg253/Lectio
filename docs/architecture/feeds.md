@@ -1321,9 +1321,9 @@ Some publishers stamp new items at a fixed future hour (e.g. noon UTC "today"). 
 re-exported by `main`) clamps a feed `published` more than 1h past the entry's received time (`added`) to the received time;
 `_entry_sort_sql` mirrors this for the SQL sort fast paths. It is relative to `added`, not now, so the date doesn't shift as time passes.
 Only `published` is clamped: `updated` advances legitimately after first fetch. Feed-supplied stored values are untouched, except that "move
-to feed" and host migration copy the effective (clamped) date. A manual date is never clamped: it is written to reader's `published` with a
-1µs fraction (`MANUAL_DATE_MARK`), which both the Python clamp and the SQL sort recognize without reading `entry_date_overrides`; the meta
-row keeps the unmarked value and the refresh re-pin adds the mark. Fever, GReader and Miniflux, the feed last-post stat, the
-folder-properties posting rate and the age purge use the same clamp; the purge and the SQL sort expression skip the URL/title inference
-tiers. reader's own `recent_sort` (per-feed queries) is left unclamped: it is reader-internal, and the only effect is that a future-dated
-entry from a first import can take a slot in a clipped window before Python re-sorts it.
+to feed" and host migration copy the effective (clamped) date. A manual date is never clamped or treated as a missing-date sentinel: it is
+written to reader's `published` with a 1µs fraction (`MANUAL_DATE_MARK`), which both the Python clamp and the SQL sort recognize without
+reading `entry_date_overrides`; the meta row keeps the unmarked value and the refresh re-pin adds the mark. Fever, GReader and Miniflux, the
+feed last-post stat, the folder-properties posting rate and the age purge use the same clamp; the purge and the SQL sort expression skip the
+URL/title inference tiers. reader's own `recent_sort` (per-feed queries) is left unclamped: it is reader-internal, and the only effect is
+that a future-dated entry from a first import can take a slot in a clipped window before Python re-sorts it.

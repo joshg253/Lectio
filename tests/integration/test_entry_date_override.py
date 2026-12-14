@@ -5,6 +5,8 @@ override if a refresh re-ingests the feed's original garbage value."""
 
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
 from _tenancy_helpers import configure_test_tenancy
 from fastapi import FastAPI
@@ -403,7 +405,7 @@ def test_a_manual_date_after_receipt_is_not_clamped(configured):
     with _client() as c:
         c.post("/entries/set-date", data={"feed_url": FEED, "entry_id": "e1", "published": "2099-04-05"})
     assert _shown_year() == 2099
-    assert _sorted_value().startswith("2099-04-0")
+    assert _sorted_value() == _expected_utc("2099-04-05") + main.MANUAL_DATE_MARK
 
 
 def test_refresh_repins_an_older_unmarked_manual_override(configured):
@@ -419,3 +421,24 @@ def test_clearing_a_manual_date_restores_the_clamp(configured):
         c.post("/entries/set-date", data={"feed_url": FEED, "entry_id": "e1", "published": "2099-04-05"})
         c.post("/entries/set-date", data={"feed_url": FEED, "entry_id": "e1", "published": ""})
     assert _shown_year() != 2099
+
+
+def test_a_manual_date_before_the_sentinel_cutoff_is_kept(configured):
+    with _client() as c:
+        c.post("/entries/set-date", data={"feed_url": FEED, "entry_id": "e1", "published": "1985-04-05"})
+    assert _shown_year() == 1985
+    assert _sorted_value() == _expected_utc("1985-04-05") + main.MANUAL_DATE_MARK
+
+
+def test_a_failed_clear_keeps_the_override(configured):
+    """The row is what repairs the stored date, so it must outlive a reader write that fails."""
+    with _client() as c:
+        c.post("/entries/set-date", data={"feed_url": FEED, "entry_id": "e1", "published": "2099-04-05"})
+        with main.get_reader() as reader:
+            db = reader._storage.get_db()
+            db.execute("CREATE TRIGGER refuse_update BEFORE UPDATE ON entries BEGIN SELECT RAISE(FAIL, 'refused'); END")
+            db.commit()
+        with pytest.raises(sqlite3.DatabaseError):
+            c.post("/entries/set-date", data={"feed_url": FEED, "entry_id": "e1", "published": ""})
+    with main.get_meta_connection() as conn:
+        assert conn.execute("SELECT 1 FROM entry_date_overrides").fetchone() is not None
