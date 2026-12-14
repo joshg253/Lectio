@@ -62,6 +62,11 @@ def real_published_date(value: datetime | None) -> datetime | None:
 _FUTURE_DATE_SLACK = timedelta(hours=1)
 
 
+# A hand-set date is written to reader's `published` column with this fraction, so the SQL sort and the Python clamp can both tell it from a
+# feed's date without reading the meta DB's override table. It is never clamped to the received time.
+MANUAL_DATE_MARK = ".000001"
+
+
 def _entry_sort_sql(prefix: str = "") -> str:
     """SQL mirror of entry_publication_date's feed tiers, including `real_published_date` (a sentinel counts as missing) and
     `_clamp_to_received` (a `published` more than the slack past `first_updated` sorts as `first_updated`). Only `published` is
@@ -72,7 +77,7 @@ def _entry_sort_sql(prefix: str = "") -> str:
     # does the same about 2.5x slower, which shows on a full-library sort.
     latest = f"datetime({f}, '+{int(_FUTURE_DATE_SLACK.total_seconds())} seconds', 'subsec')"
     return (
-        f"CASE WHEN {p} > {latest} THEN {f} "
+        f"CASE WHEN {p} > {latest} AND {p} NOT LIKE '%{MANUAL_DATE_MARK}' THEN {f} "
         f"ELSE coalesce(CASE WHEN {p} >= {cutoff} THEN {p} END, CASE WHEN {u} >= {cutoff} THEN {u} END, {f}) END"
     )
 
@@ -83,7 +88,7 @@ _ENTRY_SORT_SQL = _entry_sort_sql()
 def _clamp_to_received(value: datetime | None, entry) -> datetime | None:
     """*value*, or the entry's received time when *value* is more than the slack ahead of it."""
     added = getattr(entry, "added", None)
-    if value is None or added is None:
+    if value is None or added is None or value.microsecond == 1:
         return value
     try:
         v = value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)

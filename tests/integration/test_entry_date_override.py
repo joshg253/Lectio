@@ -68,7 +68,7 @@ def test_set_date_updates_reader_and_records_override(configured):
     with _client() as c:
         r = c.post("/entries/set-date", data={"feed_url": FEED, "entry_id": "e1", "published": "2023-04-05"})
     assert r.status_code == 200 and r.json()["ok"] is True
-    assert _reader_published() == _expected_utc("2023-04-05")
+    assert _reader_published() == _expected_utc("2023-04-05") + main.MANUAL_DATE_MARK
     with main.get_meta_connection() as conn:
         row = conn.execute("SELECT published FROM entry_date_overrides WHERE feed_url = ? AND entry_id = 'e1'", (FEED,)).fetchone()
     assert row and row[0] == _expected_utc("2023-04-05")
@@ -101,7 +101,7 @@ def test_refresh_repins_reverted_date(configured):
     applied = main.feed_refresh_service.reapply_entry_date_overrides([FEED])
 
     assert applied == 1
-    assert _reader_published() == _expected_utc("2023-04-05")
+    assert _reader_published() == _expected_utc("2023-04-05") + main.MANUAL_DATE_MARK
     # Idempotent: nothing to re-pin when the value already matches.
     assert main.feed_refresh_service.reapply_entry_date_overrides([FEED]) == 0
 
@@ -380,3 +380,42 @@ def test_metadata_still_wins_over_the_weaker_sources(configured):
     )
 
     assert main._apply_mined_publish_date(FEED, "e1", page) == "2019-01-22 10:00:00"
+
+
+def _stored_entry():
+    with main.get_reader() as reader:
+        return reader.get_entry((FEED, "e1"))
+
+
+def _shown_year() -> int:
+    shown = main.entry_publication_date(_stored_entry())
+    assert shown is not None
+    return shown.year
+
+
+def _sorted_value() -> str:
+    with main.get_reader() as reader:
+        db = reader._storage.get_db()
+        return db.execute(f"SELECT {main._ENTRY_SORT_SQL} FROM entries WHERE feed = ? AND id = 'e1'", (FEED,)).fetchone()[0]
+
+
+def test_a_manual_date_after_receipt_is_not_clamped(configured):
+    with _client() as c:
+        c.post("/entries/set-date", data={"feed_url": FEED, "entry_id": "e1", "published": "2099-04-05"})
+    assert _shown_year() == 2099
+    assert _sorted_value().startswith("2099-04-0")
+
+
+def test_refresh_repins_an_older_unmarked_manual_override(configured):
+    """Overrides stored before manual dates were marked must stop being clamped at the next refresh."""
+    with main.get_meta_connection() as conn:
+        conn.execute("INSERT INTO entry_date_overrides (feed_url, entry_id, published) VALUES (?, 'e1', '2099-04-05 00:00:00')", (FEED,))
+    main.feed_refresh_service.reapply_entry_date_overrides([FEED])
+    assert _shown_year() == 2099
+
+
+def test_clearing_a_manual_date_restores_the_clamp(configured):
+    with _client() as c:
+        c.post("/entries/set-date", data={"feed_url": FEED, "entry_id": "e1", "published": "2099-04-05"})
+        c.post("/entries/set-date", data={"feed_url": FEED, "entry_id": "e1", "published": ""})
+    assert _shown_year() != 2099

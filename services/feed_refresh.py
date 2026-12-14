@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 import socks  # pysocks — for isinstance checks distinguishing a dead proxy from a refused fetch
 
 from services import bot_challenge, tenancy
+from services.entry_dates import MANUAL_DATE_MARK
 
 
 def _feed_domain(feed_url: str) -> str:
@@ -1184,7 +1185,7 @@ class FeedRefreshService:
             with self._get_meta_connection() as conn:
                 placeholders = ",".join("?" for _ in feed_url_list)
                 rows = conn.execute(
-                    f"SELECT feed_url, entry_id, published FROM entry_date_overrides WHERE feed_url IN ({placeholders})",
+                    f"SELECT feed_url, entry_id, published, source FROM entry_date_overrides WHERE feed_url IN ({placeholders})",
                     feed_url_list,
                 ).fetchall()
         except sqlite3.OperationalError:
@@ -1195,9 +1196,10 @@ class FeedRefreshService:
         with self._get_reader() as reader:
             db = reader._storage.get_db()
             for row in rows:
+                published = row["published"][:19] + (MANUAL_DATE_MARK if row["source"] == "manual" else "")
                 cur = db.execute(
                     "UPDATE entries SET published = ? WHERE feed = ? AND id = ? AND (published IS NULL OR published != ?)",
-                    (row["published"], row["feed_url"], row["entry_id"], row["published"]),
+                    (published, row["feed_url"], row["entry_id"], published),
                 )
                 applied += cur.rowcount
             db.commit()

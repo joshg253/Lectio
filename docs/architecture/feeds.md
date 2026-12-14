@@ -539,14 +539,15 @@ runs when the entry has no rows, so feed tags stay authoritative.
 
 ## Full-content fetch at ingest (`services/full_content_fetch.py`)
 
-Opt-in: `folders.fetch_full_content` (on/off), overridden by `feed_display_prefs.fetch_full_content` (-1 inherit, 0 off, 1 on). "New
-entries only" comes from reader's own `after_entry_update_hooks` (status NEW, fired on every update path), wired through
-`ReaderApi(entry_update_hook=...)` — not a timestamp compare. The hook only queues (`full_content_fetch_queue`) a thin body
-(`not _archived_copy_is_plausible`, the same test the star/tag auto-refetch uses); a drain on its own thread, single-flight per user,
-spawned after each enhancement pass, re-fetches up to 10 per feed per cycle via `_refresh_captured_article_for_current_user`, so
-Revert and the refresh pin apply. Off-thread because the scheduled refresh runs enhancement in-line and a full-ladder fetch can take a
-minute. Each entry is attempted once; a failure pauses the host via the shared auto-refetch cooldown (a fetch no richer than the stored body is not a failure), and entries on a paused host
-stay queued. Comic/photo posts also fail the thin test — the opt-in is what keeps them out, not the threshold.
+Opt-in: `folders.fetch_full_content` (on/off; a tick on any ancestor folder counts, as for page topics and full-screen images), overridden
+by `feed_display_prefs.fetch_full_content` (-1 inherit, 0 off, 1 on). "New entries only" comes from reader's own `after_entry_update_hooks`
+(status NEW, fired on every update path), wired through `ReaderApi(entry_update_hook=...)` — not a timestamp compare. The hook only queues
+(`full_content_fetch_queue`) a thin body (`not _archived_copy_is_plausible`, the same test the star/tag auto-refetch uses); a drain on its
+own thread, single-flight per user, spawned after each enhancement pass, re-fetches up to 10 per feed per cycle via
+`_refresh_captured_article_for_current_user`, so Revert and the refresh pin apply. Off-thread because the scheduled refresh runs enhancement
+in-line and a full-ladder fetch can take a minute. Each entry is attempted once; a failure pauses the host via the shared auto-refetch
+cooldown (a fetch no richer than the stored body is not a failure), and entries on a paused host stay queued. Comic/photo posts also fail
+the thin test — the opt-in is what keeps them out, not the threshold.
 
 The manual "Email → full article text" send reuses the same thin test at send time (`_email_full_body` in routes/entries.py): a thin
 stored body is swapped for the kept offline copy, else a live readability fetch capped at the proxy tier (the sender is waiting), and
@@ -561,7 +562,7 @@ post's page (`url_guard.safe_get_prefix` streams and hangs up — the tag metas 
 rows, so topics survive the feed re-delivering the entry. A refused prefix fetch (GottaDeal 403s the honest UA) falls back to the
 page-fetch ladder with every tier available, FlareSolverr included, as on entry open (a Cloudflare-fronted host like gg.deals refuses everything below it, so a proxy-tier cap left those entries untagged until opened). When the single shared solve slot stays busy for the whole wait the entry is requeued for the next cycle and the host is not paused, since the site was never tried. Topics land after the after-refresh tag-filter pass, so once a drained batch has written
 tags the service calls `_run_tag_filter_rules_for_feed` — only that feed's enabled tag-filter rules, not email/webhook — so a rule
-like `-dell` fires at ingest instead of when the post is opened. Needs `capture_page_topics` on for the feed (or its folder); saving or arming a tag-filter rule (or clicking a ▲▼ chip) turns it on, via `enable_for_rule_scope`, for the rule's feeds whose tags are page-only — never over an explicit off, never for feeds that ship their own tags.
+like `-dell` fires at ingest instead of when the post is opened. Needs `capture_page_topics` on for the feed (or any ancestor folder); saving or arming a tag-filter rule (or clicking a ▲▼ chip) turns it on, via `enable_for_rule_scope`, for the rule's feeds whose tags are page-only — never over an explicit off, never for feeds that ship their own tags.
 
 ## FakeFeedz entries get the article's own date, and optionally their own body
 
@@ -1319,8 +1320,10 @@ as `redlisten_stats`.
 Some publishers stamp new items at a fixed future hour (e.g. noon UTC "today"). `entry_publication_date` (in `services/entry_dates.py`,
 re-exported by `main`) clamps a feed `published` more than 1h past the entry's received time (`added`) to the received time;
 `_entry_sort_sql` mirrors this for the SQL sort fast paths. It is relative to `added`, not now, so the date doesn't shift as time passes.
-Only `published` is clamped: `updated` advances legitimately after first fetch. Stored values are untouched, except that "move to feed"
-and host migration copy the effective (clamped) date. A manual date set later than the received time is also clamped. Fever, GReader and
-Miniflux, the feed last-post stat, the folder-properties posting rate and the age purge use the same clamp; the purge and the SQL sort
-expression skip the URL/title inference tiers. reader's own `recent_sort` (per-feed queries) is left unclamped: it is reader-internal, and
-the only effect is that a future-dated entry from a first import can take a slot in a clipped window before Python re-sorts it.
+Only `published` is clamped: `updated` advances legitimately after first fetch. Feed-supplied stored values are untouched, except that "move
+to feed" and host migration copy the effective (clamped) date. A manual date is never clamped: it is written to reader's `published` with a
+1µs fraction (`MANUAL_DATE_MARK`), which both the Python clamp and the SQL sort recognize without reading `entry_date_overrides`; the meta
+row keeps the unmarked value and the refresh re-pin adds the mark. Fever, GReader and Miniflux, the feed last-post stat, the
+folder-properties posting rate and the age purge use the same clamp; the purge and the SQL sort expression skip the URL/title inference
+tiers. reader's own `recent_sort` (per-feed queries) is left unclamped: it is reader-internal, and the only effect is that a future-dated
+entry from a first import can take a slot in a clipped window before Python re-sorts it.

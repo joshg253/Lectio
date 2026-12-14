@@ -10,6 +10,7 @@ import httpx
 
 from services import svg_sanitize, url_guard
 from services.url_guard import is_safe_outbound_url
+from services.user_agents import HONEST_USER_AGENT
 
 # A whole inline <svg>…</svg> element (non-greedy).
 _SVG_ELEMENT_RE = re.compile(r"<svg\b[^>]*>.*?</svg\s*>", re.IGNORECASE | re.DOTALL)
@@ -20,10 +21,10 @@ def _guarded_get(url: str, *, timeout: float = 8.0, headers: dict | None = None)
 
     Centralizes the ``follow_redirects=False`` + ``url_guard.safe_get`` policy so
     every hop is re-validated and the redirect-to-internal bypass stays closed in
-    one place. Raises ``url_guard.UnsafeURLError`` for an unsafe hop.
+    one place. Names Lectio honestly unless the caller passes other headers. Raises ``url_guard.UnsafeURLError`` for an unsafe hop.
     """
     with url_guard.build_client(timeout=timeout) as client:
-        return url_guard.safe_get(client, url, headers=headers)
+        return url_guard.safe_get(client, url, headers=headers or {"User-Agent": HONEST_USER_AGENT})
 
 
 _WP_COMIC_UPLOAD_RE = re.compile(
@@ -963,7 +964,7 @@ class TheRockCocksPlugin:
             if m:
                 comic_url = m.group(1).replace(self._THUMB_PATH, self._COMIC_PATH)
                 try:
-                    resp = url_guard.safe_head(comic_url, timeout=3.0)
+                    resp = url_guard.safe_head(comic_url, timeout=3.0, headers={"User-Agent": HONEST_USER_AGENT})
                     if resp.headers.get("content-type", "").startswith("image"):
                         return comic_url
                 except Exception:
@@ -973,7 +974,7 @@ class TheRockCocksPlugin:
         if not entry_link:
             return None
         try:
-            resp = _guarded_get(entry_link, timeout=6.0, headers={"User-Agent": "Mozilla/5.0"})
+            resp = _guarded_get(entry_link, timeout=6.0)
             for pattern in (
                 re.compile(r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)', re.I),
                 re.compile(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:image["\']', re.I),
@@ -1095,7 +1096,7 @@ class OglafPlugin:
         after the strip rotates.  Scraping the page gives the canonical URL.
         """
         try:
-            resp = _guarded_get(entry_link, timeout=4.0, headers={"User-Agent": "Mozilla/5.0"})
+            resp = _guarded_get(entry_link, timeout=4.0)
             if resp.status_code != 200:
                 return None
             m = re.search(
@@ -1123,7 +1124,7 @@ class OglafPlugin:
         comic_url = self._comic_url(entry_link)
         if comic_url:
             try:
-                resp = url_guard.safe_head(comic_url, timeout=2.0, headers={"User-Agent": "Mozilla/5.0"})
+                resp = url_guard.safe_head(comic_url, timeout=2.0, headers={"User-Agent": HONEST_USER_AGENT})
                 if resp.status_code == 200:
                     _OGLAF_COMIC_ACCESSIBLE[slug] = True
                     return comic_url
@@ -1243,7 +1244,7 @@ class WinPenPackPlugin:
         if not is_safe_outbound_url(entry_link):
             return None
         try:
-            r = _guarded_get(entry_link, headers={"User-Agent": "Mozilla/5.0"})
+            r = _guarded_get(entry_link)
             r.raise_for_status()
             m = re.search(
                 r'([^"\'<>\s]*' + re.escape(self._THUMB_PATH) + r'[^"\'<>\s]+\.(?:png|jpe?g|gif|webp))',
@@ -1289,7 +1290,7 @@ class AnalogueLeadImagePlugin:
         if not entry_link or not self._is_target(entry_link):
             return None
         try:
-            r = _guarded_get(entry_link, timeout=8.0, headers={"User-Agent": "Mozilla/5.0"})
+            r = _guarded_get(entry_link, timeout=8.0)
             r.raise_for_status()
             page = r.text
         except Exception:
