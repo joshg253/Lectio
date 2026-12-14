@@ -219,6 +219,8 @@ filed into a related feed by auto-filing.
 
 - Combine takes no per-feed lock: a refresh writing to a source between the migration and the delete loses those articles (PR #532 review).
 - A few page fetches in `services/lead_image_plugins.py` send `User-Agent: Mozilla/5.0` instead of the honest UA (seen 2026-12-12).
+- Folder toggles (full content, page topics, full-screen images) read only the feed's own folder, so ticking one on All Feeds doesn't reach
+  subfolders (PR #534 review).
 - A manual date set later than receipt is clamped like a feed date; skip the clamp for `entry_date_overrides` rows.
 - The lead-image thumbnail, escalation probe, YouTube and podcast-audio parses omit response headers. They read only URLs, ids or a
   truthiness check; pass `feedparser_response_headers` if one starts reading titles.

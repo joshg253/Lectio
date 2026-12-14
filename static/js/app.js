@@ -8223,6 +8223,8 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
       try {
         await saveDisplayPref(feedUrl, 'image_overlay', parseInt(feedPropImageOverlay.value, 10));
         feedPropImageOverlay.dataset.prev = feedPropImageOverlay.value;
+        // The open article carries the old setting; only the server knows what feed and folder now add up to.
+        loadEntryPaneWithoutFullRefresh(window.location.href, false);
       } catch (e) { feedPropImageOverlay.value = feedPropImageOverlay.dataset.prev || '-1'; }
     });
     feedPropPageTopics?.addEventListener('change', async () => {
@@ -16671,6 +16673,7 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
         const json = await resp.json();
         if (!json.ok) throw new Error(json.error || 'save failed');
         if (status) status.textContent = '';
+        loadEntryPaneWithoutFullRefresh(window.location.href, false);
       } catch (err) {
         box.checked = !box.checked;
         if (status) status.textContent = `Error: ${err.message}`;

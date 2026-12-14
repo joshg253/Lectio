@@ -115,6 +115,29 @@ def test_feed_properties_can_turn_it_on_for_one_feed(strip_page: Page, lectio):
         page.locator("#feed-prop-image-overlay").select_option("1")
     _open(page, lectio).click()
     expect(page.locator("dialog.image-overlay")).to_be_visible()
+    page.keyboard.press("Escape")
+    page.locator(".feeds-tree-children .tree-item").filter(has_text="Art").first.click()
+    page.locator('.posts .post-item[data-post-entry-id="beta-1"]').click()
+    expect(page.locator(".entry-pane-title")).to_have_attribute("data-post-image-overlay", "0")
+
+
+@pytest.mark.parametrize("level", ["feed", "folder"])
+def test_changing_the_setting_applies_to_the_article_already_open(strip_page: Page, lectio, level):
+    page = strip_page
+    _open(page, lectio)
+    if level == "feed":
+        page.get_by_role("button", name="Toggle feeds").last.click()
+        page.get_by_role("link", name="alpha.invalid").first.click(button="right")
+        page.locator("#ctx-feed-properties").click()
+        page.locator('[data-feed-prop-tab="content"]').click()
+        page.locator("#feed-prop-image-overlay").select_option("1")
+    else:
+        page.locator(".feeds-tree-children .tree-item").filter(has_text="Tech").first.click(button="right")
+        page.locator("#ctx-folder-properties").click()
+        box = page.locator("#folder-prop-image-overlay")
+        expect(box).to_have_attribute("data-folder-id", re.compile(r"\d+"))
+        box.check()
+    expect(page.locator(".entry-pane-title")).to_have_attribute("data-post-image-overlay", "1")
 
 
 def test_off_by_default_so_a_linked_image_follows_its_link(strip_page: Page, lectio):
@@ -158,8 +181,7 @@ def test_feed_setting_off_beats_the_folder(strip_page: Page, lectio):
         " value: '0'})}).then(r => { if (!r.ok) throw new Error(r.status); })",
         feed_url("alpha"),
     )
-    _open(page, lectio)
-    expect(page.locator(".entry-pane-title")).to_have_attribute("data-post-image-overlay", "0")
+    assert _click_is_taken(_open(page, lectio)) is False
 
 
 def test_read_mode_opens_the_image_instead_of_turning_the_page(strip_page: Page, lectio):
