@@ -27,7 +27,9 @@ const CACHE = "lectio-offline-v3";
 // The reader shell: without these a cached article renders as unstyled HTML and
 // its pagination never runs. outbox.js is shell too — an article read offline
 // with no outbox is an article you cannot act on.
-const SHELL = ["/static/reader.css", "/static/reader.js", "/static/outbox.js"];
+const SHELL = [
+  "/static/reader.css", "/static/reader.js", "/static/outbox.js", "/static/image-overlay.css", "/static/image-overlay.js",
+];
 
 // The offline action queue, shared verbatim with the page (it guards every DOM
 // touch precisely so it can run here). Background Sync replays from the worker,

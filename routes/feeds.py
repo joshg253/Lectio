@@ -542,6 +542,14 @@ def set_folder_page_topics(folder_id: int = Form(...), enabled: int = Form(...))
     return JSONResponse({"ok": True, "capture_page_topics": bool(enabled)})
 
 
+@router.post("/folders/image-overlay")
+def set_folder_image_overlay(folder_id: int = Form(...), enabled: int = Form(...)):
+    """Turn click-to-enlarge images on/off for a folder's feeds (a feed's own setting overrides it)."""
+    with get_meta_connection() as conn:
+        conn.execute("UPDATE folders SET image_overlay = ? WHERE id = ?", (1 if enabled else None, folder_id))
+    return JSONResponse({"ok": True, "image_overlay": bool(enabled)})
+
+
 def _filter_term_predicate(filter_term: str, folder_id: int):
     """The "Filter this view" predicate for a mark-read, or None when no term was sent (the whole scope is marked)."""
     if not (filter_term or "").strip():

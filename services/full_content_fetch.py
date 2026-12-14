@@ -41,7 +41,7 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
 
 
 # Folder-on / feed Inherit-On-Off toggles resolved the same way. Column names are interpolated into SQL, so only these are allowed.
-_TOGGLE_COLUMNS = frozenset({"fetch_full_content", "capture_page_topics"})
+_TOGGLE_COLUMNS = frozenset({"fetch_full_content", "capture_page_topics", "image_overlay"})
 
 
 def is_enabled_for_feed(conn: sqlite3.Connection, feed_url: str, column: str = "fetch_full_content") -> bool:

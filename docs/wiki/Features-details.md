@@ -29,6 +29,11 @@ ignored — that list is what keeps this a capture of named file types rather th
 a crawl of every link on the page. Files on a separate asset domain are fine,
 which is the normal case.
 
+**Images full screen.** Turn on "Open article images full screen on click" in Folder Properties, or per feed in Feed Properties → Content
+(a feed's own setting wins). A click on an article image then opens it over the whole app, in Read Mode too, instead of following its link;
+X, Esc or a click outside the picture closes it. It fits the width and scrolls, so a tall strip stays readable. Ctrl, Cmd and middle click
+still follow the link, and so do emoji and share icons.
+
 **Suggested tags per feed.** A feed with a stable subject rarely tags its own
 posts — a guitar blog doesn't tag anything "guitar" — so filing meant typing the
 same word every time. Pin tags to a feed in Feed Properties and they're offered

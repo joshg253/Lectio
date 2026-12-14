@@ -5033,6 +5033,7 @@ def ensure_meta_schema() -> None:
             pass
         full_content_fetch.ensure_schema(conn)
         page_topics.ensure_schema(conn)
+        full_content_fetch.ensure_toggle_columns(conn, "image_overlay")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS websub_subscriptions (
@@ -5217,6 +5218,7 @@ _DISPLAY_PREF_KEYS = frozenset(
         "katex_dollar_math",
         "fetch_full_content",
         "capture_page_topics",
+        "image_overlay",
     }
 )
 # Pre-built UPDATE statements (one per column) so conn.execute() never receives an f-string.
@@ -5236,6 +5238,7 @@ _DISPLAY_PREF_DEFAULTS: dict = {
     "katex_dollar_math": 0,
     "fetch_full_content": full_content_fetch.FEED_INHERIT,
     "capture_page_topics": full_content_fetch.FEED_INHERIT,
+    "image_overlay": full_content_fetch.FEED_INHERIT,
     "feed_thumbnail_url": None,
     "thumb_crop": "cover",
     "thumb_strategy": None,
@@ -10221,6 +10224,7 @@ def get_feed_properties(feed_url: str) -> dict:
             _disp = get_feed_display_prefs(_pc, feed_url)
             _folder_full_content = full_content_fetch.folder_enabled(_pc, feed_url)
             _folder_page_topics = page_topics.folder_enabled(_pc, feed_url)
+            _folder_image_overlay = full_content_fetch.folder_enabled(_pc, feed_url, "image_overlay")
             _strat_rows = _pc.execute(
                 "SELECT strategy, image_url, fetched_at, error, image_alt, image_title "
                 "FROM feed_strategy_cache WHERE feed_url = ? ORDER BY strategy",
@@ -10319,6 +10323,8 @@ def get_feed_properties(feed_url: str) -> dict:
             "folder_fetch_full_content": _folder_full_content,
             "capture_page_topics": int(_disp.get("capture_page_topics", full_content_fetch.FEED_INHERIT)),
             "folder_capture_page_topics": _folder_page_topics,
+            "image_overlay": int(_disp.get("image_overlay", full_content_fetch.FEED_INHERIT)),
+            "folder_image_overlay": _folder_image_overlay,
             "feed_thumbnail_url": _disp.get("feed_thumbnail_url") or None,
             "thumb_crop": str(_disp.get("thumb_crop") or "cover"),
             "thumb_strategy": _disp.get("thumb_strategy") or None,
@@ -10426,6 +10432,7 @@ def get_folder_properties(folder_id: int) -> dict:
         folder_row = conn.execute(
             """
             SELECT f.id, f.name, f.cadence_minutes, f.retention_days, f.auto_read_days, f.fetch_full_content, f.capture_page_topics,
+                f.image_overlay,
                 CASE WHEN f.parent_id IS NULL THEN f.name
                      ELSE root.name || ' / ' || f.name END AS path
             FROM folders f
@@ -10465,6 +10472,7 @@ def get_folder_properties(folder_id: int) -> dict:
             "auto_read_cap": auto_read_parent_cap(),
             "fetch_full_content": bool(folder_row["fetch_full_content"]),
             "capture_page_topics": bool(folder_row["capture_page_topics"]),
+            "image_overlay": bool(folder_row["image_overlay"]),
             "deleted_articles": 0,
             "feed_count": 0,
             "total_articles": 0,
@@ -10564,6 +10572,7 @@ def get_folder_properties(folder_id: int) -> dict:
         "auto_read_cap": auto_read_parent_cap(),
         "fetch_full_content": bool(folder_row["fetch_full_content"]),
         "capture_page_topics": bool(folder_row["capture_page_topics"]),
+        "image_overlay": bool(folder_row["image_overlay"]),
         "deleted_articles": deleted_articles,
         "feed_count": feed_count,
         "total_articles": total_articles,
@@ -18138,6 +18147,7 @@ def get_entry_detail(feed_url: str, entry_id: str) -> dict | None:
 
         with get_meta_connection() as _prefs_conn:
             _disp = get_feed_display_prefs(_prefs_conn, str(entry.feed_url))
+            _image_overlay = full_content_fetch.is_enabled_for_feed(_prefs_conn, str(entry.feed_url), "image_overlay")
         _show_lead_in_article = bool(_disp.get("show_lead_image_in_article", 1))
 
         lead_image_url, _pending_lead_image = _resolve_article_lead_image(entry, video_id, _show_lead_in_article)
@@ -18571,6 +18581,7 @@ def get_entry_detail(feed_url: str, entry_id: str) -> dict | None:
             "locked_until_display": (
                 format_datetime_for_ui(datetime.fromtimestamp(_locked_until, tz=timezone.utc)) if _is_locked else None
             ),
+            "image_overlay": _image_overlay,
             "katex_dollar_math": bool(_disp.get("katex_dollar_math", 0)),
             "show_as_thumb": bool(_disp.get("show_lead_image_as_thumb", 1)) and not _disp.get("feed_thumbnail_url"),
             # Webcomic feeds show the FULL strip in the article but keep the
@@ -21548,6 +21559,7 @@ def build_reader_page(
     manual_tags: tuple[str, ...] = (),
     all_tag_names: tuple[str, ...] = (),
     katex_dollar_math: bool = False,
+    image_overlay: bool = False,
 ) -> HTMLResponse:
     # Same allowlist as the list rows: the feed's <em> renders, and a literal
     # <T> or <chrono> in a C++ title stays visible text.
@@ -21668,6 +21680,7 @@ def build_reader_page(
         # has no app.js, so it needs its own copy of the CSS/font link.
         "<link rel='stylesheet' href='/static/vendor/katex-0.19.1/katex.min.css'>"
         f"<link rel='stylesheet' href='/static/reader.css?v={STATIC_ASSET_VERSION}'>"
+        f"<link rel='stylesheet' href='/static/image-overlay.css?v={STATIC_ASSET_VERSION}'>"
         "</head><body>"
         "<header class='reader-bar'>"
         f"<a class='reader-ctl' href='{esc_back}' title='Back to list'>&#10005;</a>"
@@ -21685,7 +21698,7 @@ def build_reader_page(
         "</header>"
         "<main id='reader-viewport'>"
         f"<div id='reader-columns' data-feed='{esc_feed}' data-entry='{esc_eid}'"
-        f" data-katex-dollar-math='{1 if katex_dollar_math else 0}'>"
+        f" data-katex-dollar-math='{1 if katex_dollar_math else 0}' data-image-overlay='{1 if image_overlay else 0}'>"
         f"<article id='reader-article'><h1 class='reader-headline'>{esc_title}</h1>"
         f"{reader_dateline}"
         f"<div class='reader-body'>{article_html}</div></article>"
@@ -21698,6 +21711,7 @@ def build_reader_page(
         "<script src='/static/vendor/katex-0.19.1/katex.min.js'></script>"
         "<script src='/static/vendor/katex-0.19.1/auto-render.min.js'></script>"
         f"<script src='/static/outbox.js?v={STATIC_ASSET_VERSION}'></script>"
+        f"<script src='/static/image-overlay.js?v={STATIC_ASSET_VERSION}'></script>"
         f"<script src='/static/reader.js?v={STATIC_ASSET_VERSION}'></script>"
         "</body></html>"
     )
