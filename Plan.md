@@ -269,8 +269,6 @@ Counted 2026-10-14: one feed across all users fails with `426` (an Apache host t
 with the thumbnail only in `data-lazy-src` isn't recovered. One-line fix; do it when a real feed shows it.
 
 
-None right now.
-
 ### Page-topics auto-enable: mixed feeds
 
 `page_topics.enable_if_page_sourced` skips any feed that has even one RSS-sourced tag, so a feed with RSS section categories plus page-only
