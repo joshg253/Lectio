@@ -104,6 +104,13 @@ def test_click_outside_closes_and_the_picture_does_not(strip_page: Page, lectio)
     expect(overlay).to_be_hidden()
 
 
+def _pick_for_feed(page: Page, value: str) -> None:
+    """Choose in Feed Properties once it has loaded: a choice made sooner is ignored and overwritten."""
+    select = page.locator("#feed-prop-image-overlay")
+    expect(select).to_have_attribute("data-feed-url", re.compile(r"."))
+    select.select_option(value)
+
+
 def test_feed_properties_can_turn_it_on_for_one_feed(strip_page: Page, lectio):
     page = strip_page
     page.goto(lectio.url)
@@ -112,7 +119,7 @@ def test_feed_properties_can_turn_it_on_for_one_feed(strip_page: Page, lectio):
     page.locator("#ctx-feed-properties").click()
     page.locator('[data-feed-prop-tab="content"]').click()
     with page.expect_response(lambda r: "/feeds/display-prefs" in r.url and r.request.method == "POST"):
-        page.locator("#feed-prop-image-overlay").select_option("1")
+        _pick_for_feed(page, "1")
     _open(page, lectio).click()
     expect(page.locator("dialog.image-overlay")).to_be_visible()
     page.keyboard.press("Escape")
@@ -130,7 +137,7 @@ def test_changing_the_setting_applies_to_the_article_already_open(strip_page: Pa
         page.get_by_role("link", name="alpha.invalid").first.click(button="right")
         page.locator("#ctx-feed-properties").click()
         page.locator('[data-feed-prop-tab="content"]').click()
-        page.locator("#feed-prop-image-overlay").select_option("1")
+        _pick_for_feed(page, "1")
     else:
         page.locator(".feeds-tree-children .tree-item").filter(has_text="Tech").first.click(button="right")
         page.locator("#ctx-folder-properties").click()
