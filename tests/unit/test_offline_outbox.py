@@ -158,6 +158,12 @@ def test_the_outbox_is_part_of_the_offline_shell():
     assert m and "/static/outbox.js" in m.group(1)
 
 
+def test_the_image_overlay_is_part_of_the_offline_shell():
+    """Read Mode offline keeps click-to-enlarge."""
+    m = re.search(r"const SHELL = \[(.+?)\];", SW, re.S)
+    assert m and "/static/image-overlay.js" in m.group(1) and "/static/image-overlay.css" in m.group(1)
+
+
 def test_the_cache_version_moved_with_the_caching_rules():
     """v2 cached images chosen by manifest POSITION, so its articles hold images
     belonging to a different set of articles. Old caches are deleted on activate;

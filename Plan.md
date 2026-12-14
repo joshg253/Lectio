@@ -2,7 +2,7 @@
 
 Open work only. Anything shipped lives in git history and, where it still explains why the code looks the way it does, in ARCHITECTURE.md.
 
-Last reprioritized 2026-12-08. Within a tier, items are listed in the order to pick them up.
+Last reprioritized 2026-12-13. Within a tier, items are listed in the order to pick them up.
 
 - **Tier 1** — bugs that get in the way of clearing unread or lose data.
 - **Tier 2** — small, decided fixes.
@@ -25,7 +25,7 @@ None open.
 ### FakeFeedz Enhancements (2026-10-16)
 
 Setting up three page feeds took many round trips because the Add Feed dialog only exposes the listing-page selector; `content_selector`
-is a hidden field. In rough value order:
+is a hidden field. Parts in rough value order; build 1 first, then 6 and 4:
 
 1. Visible "Post body" selector (accepts `START >> END`) plus a "Preview first post" button showing the extracted body and images.
 2. Richer item preview: per-item date (or "no date found"), the thumbnail that would be used, and a flag on URL-as-title.
@@ -34,15 +34,10 @@ is a hidden field. In rough value order:
 5. A "Check feed" step after creating: titles that are URLs, empty bodies, identical thumbnails across entries.
 6. No edit UI for `content_selector` on an existing feed (a direct DB edit today); a "Page Feed" tab in Feed Properties.
 
-### OPML export/import keeps each feed's refresh interval (2026-11-02)
+### OPML export/import keeps each folder's refresh interval (2026-11-02)
 
-Seen in FreshRSS 1.30. Write the per-feed refresh interval into the OPML export and read it back on import, so a round trip doesn't reset
-custom intervals. Check how the existing Takeout-style export/import and OPML code treat it first.
-
-### Click an article image to open it in a full-app overlay (2026-11-16)
-
-Opt-in per feed and per folder (webcomics like dresdencodak are the case). Clicking a body image opens it over the whole app, above all
-panes; the X or Esc closes it. Per-feed beats per-folder, and the default stays off so an image inside a link keeps following the link.
+Seen in FreshRSS 1.30. Lectio has a global default and a per-folder interval (`folders.cadence_minutes`), no per-feed one. Write the folder
+interval on its OPML outline and read it back on import, so a restore doesn't reset custom intervals.
 
 ### Replace hardcoded colors with theme variables (2026-11-22)
 

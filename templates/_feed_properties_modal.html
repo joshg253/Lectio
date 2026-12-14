@@ -222,6 +222,15 @@
                 <option value="0">Off</option>
               </select>
             </label>
+            {# Off by default, so a picture inside a link keeps following it. Inherit = the folder's setting. #}
+            <label class="feed-prop-toggle-row">
+              <span>Open article images full screen on click</span>
+              <select id="feed-prop-image-overlay" class="feed-prop-strategy-select" style="width:auto">
+                <option value="-1" id="feed-prop-image-overlay-inherit">Folder setting</option>
+                <option value="1">On</option>
+                <option value="0">Off</option>
+              </select>
+            </label>
             {# Opt-in per feed: a *partial* feed is all stubs by design, so
                enabling this there would empty it. #}
             <label class="feed-prop-toggle-row">

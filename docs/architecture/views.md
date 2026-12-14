@@ -449,6 +449,14 @@ is suppressed with `overscroll-behavior-y: contain` rather than by
 `preventDefault` on every touchmove. Three guards keep it off ordinary input: the
 pull must start at `scrollTop === 0`, travel 90px, and be clearly vertical.
 
+### Click-to-enlarge article images
+
+Opt-in (folder toggle, per-feed override), because an image inside a link otherwise follows the link. `static/image-overlay.js` is shared by
+the app and Read Mode, and is in the offline shell. A capture-phase click handler beats the link and Read Mode's tap zones; a modified click
+still follows the link, as do emoji and icons shown under 64px. A browser without modal dialogs is left alone. A native modal `<dialog>`
+gives Escape and an inert background, and it stops keys and swipes so the list and pager behind stay put. The picture is capped to the
+width, not the height, so a tall strip scrolls instead of shrinking.
+
 ### Global audio player
 
 A deliberate exception to the pane-swap lifecycle: the entry view is swapped via

@@ -3402,6 +3402,7 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
     const feedPropFullContent = document.getElementById('feed-prop-full-content');
     const feedPropAutoRead = document.getElementById('feed-prop-auto-read');
     const feedPropPageTopics = document.getElementById('feed-prop-page-topics');
+    const feedPropImageOverlay = document.getElementById('feed-prop-image-overlay');
     const feedPropPresetBtns = document.querySelectorAll('.feed-prop-preset-btn');
     const feedPropCaptionTitle = document.getElementById('feed-prop-caption-title');
     const feedPropCaptionAlt = document.getElementById('feed-prop-caption-alt');
@@ -6287,6 +6288,13 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
             const topicsInherit = document.getElementById('feed-prop-page-topics-inherit');
             if (topicsInherit) topicsInherit.textContent = `Folder setting (${data.folder_capture_page_topics ? 'on' : 'off'})`;
           }
+          if (feedPropImageOverlay) {
+            feedPropImageOverlay.value = String(data.image_overlay ?? -1);
+            feedPropImageOverlay.dataset.feedUrl = feedUrl;
+            feedPropImageOverlay.dataset.prev = feedPropImageOverlay.value;
+            const overlayInherit = document.getElementById('feed-prop-image-overlay-inherit');
+            if (overlayInherit) overlayInherit.textContent = `Folder setting (${data.folder_image_overlay ? 'on' : 'off'})`;
+          }
           if (feedPropCaptionTitle && feedPropCaptionAlt && feedPropCaptionAutoBtn) {
             const src = data.caption_source || 'auto';
             feedPropCaptionTitle.checked = src === 'title' || src === 'both';
@@ -6933,6 +6941,14 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
         }
         const pageTopicsStatus = document.getElementById('folder-prop-page-topics-status');
         if (pageTopicsStatus) pageTopicsStatus.textContent = '';
+
+        const overlayBox = document.getElementById('folder-prop-image-overlay');
+        if (overlayBox) {
+          overlayBox.dataset.folderId = String(folderId);
+          overlayBox.checked = !!data.image_overlay;
+        }
+        const overlayStatus = document.getElementById('folder-prop-image-overlay-status');
+        if (overlayStatus) overlayStatus.textContent = '';
 
         const total = data.total_articles ?? 0;
         const unread = data.unread_articles ?? 0;
@@ -8201,6 +8217,14 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
       } catch (e) { feedPropAutoRead.value = feedPropAutoRead.dataset.prev || '0'; }
     });
 
+    feedPropImageOverlay?.addEventListener('change', async () => {
+      const feedUrl = feedPropImageOverlay.dataset.feedUrl;
+      if (!feedUrl) return;
+      try {
+        await saveDisplayPref(feedUrl, 'image_overlay', parseInt(feedPropImageOverlay.value, 10));
+        feedPropImageOverlay.dataset.prev = feedPropImageOverlay.value;
+      } catch (e) { feedPropImageOverlay.value = feedPropImageOverlay.dataset.prev || '-1'; }
+    });
     feedPropPageTopics?.addEventListener('change', async () => {
       const feedUrl = feedPropPageTopics.dataset.feedUrl;
       if (!feedUrl) return;
@@ -16626,6 +16650,24 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
       try {
         const body = new URLSearchParams({ folder_id: folderId, enabled: box.checked ? '1' : '0' });
         const resp = await fetch('/folders/page-topics', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, credentials: 'same-origin', body: body.toString() });
+        const json = await resp.json();
+        if (!json.ok) throw new Error(json.error || 'save failed');
+        if (status) status.textContent = '';
+      } catch (err) {
+        box.checked = !box.checked;
+        if (status) status.textContent = `Error: ${err.message}`;
+      }
+    });
+
+    document.getElementById('folder-prop-image-overlay')?.addEventListener('change', async (e) => {
+      const box = e.target;
+      const folderId = box.dataset.folderId;
+      if (!folderId) return;
+      const status = document.getElementById('folder-prop-image-overlay-status');
+      if (status) status.textContent = 'Saving…';
+      try {
+        const body = new URLSearchParams({ folder_id: folderId, enabled: box.checked ? '1' : '0' });
+        const resp = await fetch('/folders/image-overlay', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, credentials: 'same-origin', body: body.toString() });
         const json = await resp.json();
         if (!json.ok) throw new Error(json.error || 'save failed');
         if (status) status.textContent = '';

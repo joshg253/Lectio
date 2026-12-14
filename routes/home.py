@@ -156,6 +156,7 @@ from main import (
     resolve_reader_backlog,
     templates,
 )
+from services import full_content_fetch
 
 router = APIRouter()
 
@@ -472,6 +473,7 @@ def reader_view(
     is_archived = (not is_feeds) and (cur_feed, cur_id) in get_archived_saved_keys()
     with get_meta_connection() as _disp_conn:
         _katex_dollar_math = bool(get_feed_display_prefs(_disp_conn, cur_feed).get("katex_dollar_math", 0))
+        _image_overlay = full_content_fetch.is_enabled_for_feed(_disp_conn, cur_feed, "image_overlay")
 
     return build_reader_page(
         title=cur_title,
@@ -488,6 +490,7 @@ def reader_view(
         date_display=_read_mode_date(current),
         manual_tags=tuple(get_manual_tags_for_entry(cur_feed, cur_id)),
         katex_dollar_math=_katex_dollar_math,
+        image_overlay=_image_overlay,
         all_tag_names=tuple(get_all_manual_tag_names()),
     )
 
