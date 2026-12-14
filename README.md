@@ -1,7 +1,8 @@
 # Lectio
 
 [![CI](https://github.com/joshg253/Lectio/actions/workflows/ci.yml/badge.svg)](https://github.com/joshg253/Lectio/actions/workflows/ci.yml)
-[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+![Last commit](https://img.shields.io/github/last-commit/joshg253/Lectio)
+
 ![Python](https://img.shields.io/badge/python-3.15-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![WebSub](https://img.shields.io/badge/realtime-WebSub-FF5700)
@@ -9,7 +10,7 @@
 ![GReader API](https://img.shields.io/badge/API-Google%20Reader-FF5700)
 ![Fever API](https://img.shields.io/badge/API-Fever-FF5700)
 ![Miniflux API](https://img.shields.io/badge/API-Miniflux%20v1-FF5700)
-![Last commit](https://img.shields.io/github/last-commit/joshg253/Lectio)
+
 
 > **Work in progress.** This README covers features and design intent. For setup, see [docs/deployment.md](docs/deployment.md).
 
