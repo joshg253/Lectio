@@ -14,14 +14,19 @@ Last reprioritized 2026-12-13. Within a tier, items are listed in the order to p
 
 ## Tier 1 — bugs worth doing first
 
-### Changing a feed URL can strand its queued batch emails (2026-12-23)
+### A host move can re-send already-sent entries (2026-12-23)
 
-Found by reading the code, not reproduced. `change_feed_url_route` (`routes/feeds.py`) moves each table with one `UPDATE ... SET feed_url`,
-and `email_batch_queue` is unique per `feed_url`. If the same rule already has the same entry queued under the new URL, SQLite aborts the
-whole statement and `except: pass` hides it, so none of that feed's queued rows move.
+Change URL (and Edit Website) to a new host recreates entries whose id contains the old host (`migrate_entry_to_new_host`). The new entry
+gets a new id and a fresh `added` time, so it is back inside the 15-minute dispatch window with no matching claim: immediate email sends
+again and a batch digest lists the post twice. Reproduced in review. Fix, test first: keep recreated entries out of the window (preserve
+`added` or write claims for them) and re-key `automation_dispatched` and `email_batch_queue`. Check webhooks too.
 
-- Check first: whether a feed can be changed to a URL that has queued rows, and what the batch flush does with rows left on the old URL.
-- Likely fix, test first: `UPDATE OR IGNORE` for that table, so only the duplicate stays behind.
+### Change URL leaves some per-feed data behind (2026-12-23)
+
+Found by reading, not reproduced. Not in `_feed_url_tables`: `entry_content_edits`, `entry_content_overrides`, `entry_title_overrides`,
+`entry_link_overrides`, `entry_date_overrides`, `archived_entries`, `deleted_entries`, `kept_feeds`, `browser_ua_feeds`, `proxy_feeds`,
+`tailscale_feeds`, `flaresolverr_feeds`. Also decide whether one-row-per-feed settings should replace a leftover row under the new URL
+(today the leftover wins).
 
 ## Tier 2 — small, decided fixes
 
