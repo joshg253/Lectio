@@ -19,7 +19,8 @@ Day-to-day commands (`make test`, `make rebuild`, the lint hook) are in the READ
   any `DeprecationWarning` is an error.
 - **Dependency audit** — `uv audit` (OSV-backed) scans the locked dependencies for known vulnerabilities and deprecated packages. Run it
   with `make audit`; CI runs the same scan. It's a uv preview feature, so it's separate from `make test` and the CI step is informational
-  (non-blocking).
+  (non-blocking). An advisory with no patched release is skipped with `--ignore-until-fixed` in both places; remove the flag once the fix
+  is locked.
 - **CodeQL, locally** — `make codeql-install` fetches the CodeQL CLI (pinned to CI's version) into gitignored `.tools/`. Don't run it
   while iterating: `make codeql-db && make codeql-fast` (~10 min; our custom queries plus the stock stack-trace rule) once, just before
   pushing a change that touches redirects or error handling. CI runs the full suite on every PR, so the full local `make codeql` (~30 min)
