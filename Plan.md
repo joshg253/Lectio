@@ -14,7 +14,14 @@ Last reprioritized 2026-12-13. Within a tier, items are listed in the order to p
 
 ## Tier 1 — bugs worth doing first
 
-None open.
+### Changing a feed URL can strand its queued batch emails (2026-12-23)
+
+Found by reading the code, not reproduced. `change_feed_url_route` (`routes/feeds.py`) moves each table with one `UPDATE ... SET feed_url`,
+and `email_batch_queue` is unique per `feed_url`. If the same rule already has the same entry queued under the new URL, SQLite aborts the
+whole statement and `except: pass` hides it, so none of that feed's queued rows move.
+
+- Check first: whether a feed can be changed to a URL that has queued rows, and what the batch flush does with rows left on the old URL.
+- Likely fix, test first: `UPDATE OR IGNORE` for that table, so only the duplicate stays behind.
 
 ## Tier 2 — small, decided fixes
 
