@@ -1878,7 +1878,11 @@ def change_feed_url_route(old_url: str = Form(...), new_url: str = Form(...), fo
         "suppressed_feed_attachment_exts",
         "rule_run_log_entries",
         "email_batch_queue",
+        "automation_dispatched",  # "already sent" claims; a host move that re-ids entries still loses them (Plan.md)
     ]
+    # A row already sitting under the new URL is a leftover, so the live feed's row replaces it. Elsewhere a conflicting row
+    # stays behind rather than aborting the move of every other row.
+    _replace_on_conflict = {"email_batch_queue", "automation_dispatched"}
     _was_needs_replacement = old_url in get_feeds_needing_replacement()
     with get_meta_connection() as conn:
         # Disabled by the system (410 Gone, ...) rather than paused by the user: the reason belonged to the old URL.
@@ -1886,8 +1890,9 @@ def change_feed_url_route(old_url: str = Form(...), new_url: str = Form(...), fo
             conn.execute("SELECT 1 FROM disabled_feeds WHERE feed_url = ? AND reason != ''", (old_url,)).fetchone() is not None
         )
         for table in _feed_url_tables:
+            on_conflict = "REPLACE" if table in _replace_on_conflict else "IGNORE"
             try:
-                conn.execute(f"UPDATE {table} SET feed_url = ? WHERE feed_url = ?", (new_url, old_url))
+                conn.execute(f"UPDATE OR {on_conflict} {table} SET feed_url = ? WHERE feed_url = ?", (new_url, old_url))
             except Exception:
                 pass
         # highlight_keywords uses scope/scope_id rather than feed_url
@@ -1902,9 +1907,17 @@ def change_feed_url_route(old_url: str = Form(...), new_url: str = Form(...), fo
     # Migrate starred archive DB tables.
     try:
         with archive_conn() as arch_conn:
-            for table in ("archived_entry", "archived_asset_link"):
+            # A capture already under the new URL is never overwritten: the live one stays behind, together with its asset links.
+            for sql, params in (
+                ("UPDATE OR IGNORE archived_entry SET feed_url = ? WHERE feed_url = ?", (new_url, old_url)),
+                (
+                    "UPDATE OR IGNORE archived_asset_link SET feed_url = ? WHERE feed_url = ?"
+                    " AND entry_id NOT IN (SELECT entry_id FROM archived_entry WHERE feed_url = ?)",
+                    (new_url, old_url, old_url),
+                ),
+            ):
                 try:
-                    arch_conn.execute(f"UPDATE {table} SET feed_url = ? WHERE feed_url = ?", (new_url, old_url))
+                    arch_conn.execute(sql, params)
                 except Exception:
                     pass
     except Exception:
