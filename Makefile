@@ -57,10 +57,11 @@ rebuild:
 	docker compose build --build-arg APT_REFRESH=$$(date +%G-%V)
 	docker compose up -d
 
+# GHSA-rr9w-vmjp-9cg9 is a Pillow ImageMath crash with no patched release; nothing here calls ImageMath.
 # OSV-backed dependency scan. Mirrors the CI step; preview feature, so kept
 # separate from `test` (a preview-tool change shouldn't break local test runs).
 audit:
-	UV_CACHE_DIR=$(UV_CACHE_DIR) uv audit --preview-features audit --frozen
+	UV_CACHE_DIR=$(UV_CACHE_DIR) uv audit --preview-features audit --frozen --ignore-until-fixed GHSA-rr9w-vmjp-9cg9
 
 # Regenerate docs/screenshots from synthetic demo data (no live feeds). Needs the
 # screenshots extra: `uv sync --extra screenshots && uv run playwright install chromium`.

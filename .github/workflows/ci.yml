@@ -42,7 +42,7 @@ jobs:
         # `uv audit` (OSV-backed) is still a preview feature, so keep it
         # informational — don't gate merges on it until it stabilizes.
         continue-on-error: true
-        run: uv audit --preview-features audit --frozen
+        run: uv audit --preview-features audit --frozen --ignore-until-fixed GHSA-rr9w-vmjp-9cg9
 
   browser:
     name: Browser tests
