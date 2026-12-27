@@ -7602,7 +7602,16 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
         // already-feed-scoped URL), and then the feed lands open in the list but
         // invisible in the tree, with no way back to its context menu. The
         // server looks the folder up, so this works wherever we were.
-        const params = { ...Object.fromEntries(new URLSearchParams(window.location.search)), list_feed_url: finalUrl };
+        // Only view preferences carry over. The landing (home=1), History, Saved, a search, a tag or an open article belong to
+        // the page being left, and each could leave the changed feed looking empty. Saved keeps its own sort, so none from it.
+        const current = new URLSearchParams(window.location.search);
+        const params = { list_feed_url: finalUrl };
+        const carried = current.get('star_only') === '1' ? [] : ['folder_id', 'sort_by', 'sort_dir'];
+        for (const key of carried) {
+          if (current.has(key)) params[key] = current.get(key);
+        }
+        const readFilter = current.get('read_filter');
+        if (current.get('star_only') !== '1' && (readFilter === 'all' || readFilter === 'unread')) params.read_filter = readFilter;
         if (json.folder_id != null) params.folder_id = String(json.folder_id);
         // Only worth offering when the server did NOT already seed the alias
         // itself; otherwise the rule exists and there is nothing to declare.

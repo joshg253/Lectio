@@ -1857,8 +1857,6 @@ def change_feed_url_route(old_url: str = Form(...), new_url: str = Form(...), fo
 
     # Migrate all meta DB tables that reference the old feed_url.
     _feed_url_tables = [
-        "archived_entry",
-        "archived_asset_link",
         "folder_feeds",
         "saved_entries",
         "entry_read_state",
@@ -1878,7 +1876,11 @@ def change_feed_url_route(old_url: str = Form(...), new_url: str = Form(...), fo
         "suppressed_feed_attachment_exts",
         "rule_run_log_entries",
         "email_batch_queue",
+        "automation_dispatched",  # "already sent" claims: without them a just-arrived entry can be sent again
     ]
+    # A row already sitting under the new URL is a leftover, so the live feed's row replaces it. Elsewhere a conflicting row
+    # stays behind rather than aborting the move of every other row.
+    _replace_on_conflict = {"email_batch_queue", "automation_dispatched"}
     _was_needs_replacement = old_url in get_feeds_needing_replacement()
     with get_meta_connection() as conn:
         # Disabled by the system (410 Gone, ...) rather than paused by the user: the reason belonged to the old URL.
@@ -1886,29 +1888,39 @@ def change_feed_url_route(old_url: str = Form(...), new_url: str = Form(...), fo
             conn.execute("SELECT 1 FROM disabled_feeds WHERE feed_url = ? AND reason != ''", (old_url,)).fetchone() is not None
         )
         for table in _feed_url_tables:
+            on_conflict = "REPLACE" if table in _replace_on_conflict else "IGNORE"
             try:
-                conn.execute(f"UPDATE {table} SET feed_url = ? WHERE feed_url = ?", (new_url, old_url))
+                conn.execute(f"UPDATE OR {on_conflict} {table} SET feed_url = ? WHERE feed_url = ?", (new_url, old_url))
             except Exception:
-                pass
+                LOGGER.warning("[change-url] could not migrate %s", table, exc_info=True)
         # highlight_keywords uses scope/scope_id rather than feed_url
         try:
             conn.execute(
-                "UPDATE highlight_keywords SET scope_id = ? WHERE scope = 'feed' AND scope_id = ?",
+                "UPDATE OR IGNORE highlight_keywords SET scope_id = ? WHERE scope = 'feed' AND scope_id = ?",
                 (new_url, old_url),
             )
         except Exception:
-            pass
+            LOGGER.warning("[change-url] could not migrate highlight_keywords", exc_info=True)
 
     # Migrate starred archive DB tables.
     try:
         with archive_conn() as arch_conn:
-            for table in ("archived_entry", "archived_asset_link"):
+            # A capture already under the new URL is never overwritten: the live one stays behind, together with its asset links. An
+            # asset link under the new URL for a capture that does move has no capture of its own, so it is replaced.
+            for sql, params in (
+                ("UPDATE OR IGNORE archived_entry SET feed_url = ? WHERE feed_url = ?", (new_url, old_url)),
+                (
+                    "UPDATE OR REPLACE archived_asset_link SET feed_url = ? WHERE feed_url = ?"
+                    " AND entry_id NOT IN (SELECT entry_id FROM archived_entry WHERE feed_url = ?)",
+                    (new_url, old_url, old_url),
+                ),
+            ):
                 try:
-                    arch_conn.execute(f"UPDATE {table} SET feed_url = ? WHERE feed_url = ?", (new_url, old_url))
+                    arch_conn.execute(sql, params)
                 except Exception:
-                    pass
+                    LOGGER.warning("[change-url] could not migrate offline captures", exc_info=True)
     except Exception:
-        pass
+        LOGGER.warning("[change-url] could not open the offline archive", exc_info=True)
 
     # Migrate lead-image in-memory caches: re-key (old_url, entry_id) → (new_url, entry_id).
     lead_image_service.rename_feed_url_in_cache(old_url, new_url)
