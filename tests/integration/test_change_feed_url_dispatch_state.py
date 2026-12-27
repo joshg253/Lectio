@@ -51,7 +51,8 @@ def test_sent_claims_follow_the_feed(meta):
         meta.execute("INSERT INTO automation_dispatched VALUES ('email:r1', ?, 'e1', '2026-01-01')", (OLD,))
         meta.execute("INSERT INTO automation_dispatched VALUES ('email:r1', ?, 'e1', '2025-01-01')", (NEW,))
     _change_url()
-    assert [r[0] for r in meta.execute("SELECT feed_url FROM automation_dispatched")] == [NEW]
+    rows = meta.execute("SELECT feed_url, dispatched_at FROM automation_dispatched").fetchall()
+    assert [tuple(r) for r in rows] == [(NEW, "2026-01-01")]
 
 
 def test_queued_duplicate_does_not_strand_the_other_rows(meta):
@@ -80,3 +81,32 @@ def test_archive_duplicate_does_not_strand_the_other_captures(meta):
         for table in ("archived_entry", "archived_asset_link"):
             rows = arch.execute(f"SELECT feed_url, entry_id FROM {table}").fetchall()
             assert sorted(tuple(r) for r in rows) == sorted(expected), table
+
+
+def test_orphaned_asset_link_does_not_strip_a_moved_capture(meta):
+    with main.archive_conn() as arch:
+        arch.execute("INSERT INTO archived_entry (feed_url, entry_id, status, starred_at) VALUES (?, 'e1', 'done', 0)", (OLD,))
+        for feed_url, asset_hash in ((NEW, "leftover"), (OLD, "current")):
+            arch.execute(
+                "INSERT INTO archived_asset_link (feed_url, entry_id, source_url, asset_hash) VALUES (?, 'e1', 'u', ?)",
+                (feed_url, asset_hash),
+            )
+    _change_url()
+    with main.archive_conn() as arch:
+        rows = arch.execute("SELECT feed_url, asset_hash FROM archived_asset_link").fetchall()
+    assert [tuple(r) for r in rows] == [(NEW, "current")]
+
+
+def test_a_failed_table_migration_is_logged(meta, caplog):
+    with meta:
+        meta.execute("DROP TABLE automation_dispatched")
+    _change_url()
+    assert [r.getMessage() for r in caplog.records if "[change-url]" in r.getMessage()] == [
+        "[change-url] could not migrate automation_dispatched"
+    ]
+
+
+def test_a_normal_change_logs_no_migration_warnings(meta, caplog):
+    main.ensure_starred_archive_schema()
+    _change_url()
+    assert not [r.getMessage() for r in caplog.records if "[change-url]" in r.getMessage()]

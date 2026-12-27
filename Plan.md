@@ -21,6 +21,12 @@ gets a new id and a fresh `added` time, so it is back inside the 15-minute dispa
 again and a batch digest lists the post twice. Reproduced in review. Fix, test first: keep recreated entries out of the window (preserve
 `added` or write claims for them) and re-key `automation_dispatched` and `email_batch_queue`. Check webhooks too.
 
+### Change URL migration is not atomic (2026-12-27)
+
+From review, not reproduced. The reader, meta and archive databases are migrated separately, so a crash or a locked DB can leave state on
+the old URL while the change reports success (failures are now logged). A retry cannot finish it: reader no longer has the old URL. A refresh
+or a delivery in flight during the change can also re-send an entry, or keep the claim of a failed send so it is not retried.
+
 ### Change URL leaves some per-feed data behind (2026-12-23)
 
 Found by reading, not reproduced. Not in `_feed_url_tables`: `entry_content_edits`, `entry_content_overrides`, `entry_title_overrides`,
