@@ -110,3 +110,12 @@ def test_a_normal_change_logs_no_migration_warnings(meta, caplog):
     main.ensure_starred_archive_schema()
     _change_url()
     assert not [r.getMessage() for r in caplog.records if "[change-url]" in r.getMessage()]
+
+
+def test_keyword_rule_conflict_does_not_strand_the_other_rules(meta):
+    with meta:
+        for feed_url, keyword in ((NEW, "a"), (OLD, "a"), (OLD, "b")):
+            meta.execute("INSERT INTO highlight_keywords (scope, scope_id, keyword) VALUES ('feed', ?, ?)", (feed_url, keyword))
+    _change_url()
+    rows = meta.execute("SELECT scope_id, keyword FROM highlight_keywords").fetchall()
+    assert sorted(tuple(r) for r in rows) == sorted([(NEW, "a"), (NEW, "b"), (OLD, "a")])

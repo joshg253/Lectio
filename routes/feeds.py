@@ -1896,7 +1896,7 @@ def change_feed_url_route(old_url: str = Form(...), new_url: str = Form(...), fo
         # highlight_keywords uses scope/scope_id rather than feed_url
         try:
             conn.execute(
-                "UPDATE highlight_keywords SET scope_id = ? WHERE scope = 'feed' AND scope_id = ?",
+                "UPDATE OR IGNORE highlight_keywords SET scope_id = ? WHERE scope = 'feed' AND scope_id = ?",
                 (new_url, old_url),
             )
         except Exception:
