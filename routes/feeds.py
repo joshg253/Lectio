@@ -1876,7 +1876,7 @@ def change_feed_url_route(old_url: str = Form(...), new_url: str = Form(...), fo
         "suppressed_feed_attachment_exts",
         "rule_run_log_entries",
         "email_batch_queue",
-        "automation_dispatched",  # "already sent" claims; a host move that re-ids entries still loses them (Plan.md)
+        "automation_dispatched",  # "already sent" claims: without them a just-arrived entry can be sent again
     ]
     # A row already sitting under the new URL is a leftover, so the live feed's row replaces it. Elsewhere a conflicting row
     # stays behind rather than aborting the move of every other row.

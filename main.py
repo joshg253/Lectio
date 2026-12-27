@@ -24152,7 +24152,7 @@ def _swap_host_in_url(url: str, host_map: dict[str, str]) -> str:
 
 def migrate_entry_to_new_host(reader, conn, feed, old_id, new_id, new_link) -> str:
     """Recreate one entry under its host-rewritten id, carrying the star, the
-    archived (done) row, manual tags, read state and offline archive, then delete the
+    archived (done) row, manual tags, read state, received time, automation state and offline archive, then delete the
     old one. Returns "migrated" / "gone". Idempotent: an already-migrated entry
     no longer matches a from_host. Must run with the ingest rewrite hook in place
     so the feed re-serving the old guid updates the migrated entry, not a
@@ -24172,6 +24172,23 @@ def migrate_entry_to_new_host(reader, conn, feed, old_id, new_id, new_link) -> s
         elif src.summary:
             ed["summary"] = src.summary
         reader.add_entry(ed)
+    # The same post under a new id: it keeps its received time (a fresh one puts it back in the automation dispatch window), its
+    # "already sent" claims and its place in a queued digest.
+    db = reader._storage.get_db()
+    with db:
+        db.execute(
+            "UPDATE entries SET (first_updated, first_updated_epoch, recent_sort) ="
+            " (SELECT first_updated, first_updated_epoch, recent_sort FROM entries WHERE feed = ? AND id = ?)"
+            " WHERE feed = ? AND id = ?",
+            (feed, old_id, feed, new_id),
+        )
+    for sql in (
+        "UPDATE OR REPLACE automation_dispatched SET entry_id = ? WHERE feed_url = ? AND entry_id = ?",
+        "UPDATE OR REPLACE email_batch_queue SET entry_id = ? WHERE feed_url = ? AND entry_id = ?",
+    ):
+        conn.execute(sql, (new_id, feed, old_id))
+    # The digest mails the queued link as stored.
+    conn.execute("UPDATE email_batch_queue SET link = ? WHERE feed_url = ? AND entry_id = ?", (new_link or new_id, feed, new_id))
     for t in reader.get_tags(src.resource_id):
         key = t[0] if isinstance(t, tuple) else t
         if key and key.startswith(MANUAL_TAG_KEY_PREFIX):
