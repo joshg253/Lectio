@@ -433,6 +433,11 @@ direction (Lectio receiving from the Readit extension's save protocol) already w
 Render-splitting/fragment endpoint for `.pane-posts`/`.pane-entry` — pane-swap currently
 re-renders the full page server-side per fetch (~200KB). Bigger and optional.
 
+### KaTeX not precached for offline
+
+`static/sw.js` `SHELL` lacks the KaTeX files, so an article saved offline right after a KaTeX bump, before any page has loaded the new
+files, shows raw TeX. Precaching them means bumping the path there too (extend `tests/unit/test_vendored_assets.py`).
+
 ### Stack updates
 
 `python:3.15-slim` and `uv:latest` are floating tags, so a cached base layer can go stale between rebuilds (`--pull` in
