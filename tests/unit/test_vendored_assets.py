@@ -20,4 +20,8 @@ def test_katex_paths_exist():
     refs = re.findall(r"/static/(vendor/katex-[\d.]+/[\w.-]+)", sources)
     assert len(refs) == 6
     assert all((ROOT / "static" / ref).is_file() for ref in refs)
-    assert len(list((ROOT / "static/vendor").glob("katex-*"))) == 1
+    (katex,) = (ROOT / "static/vendor").glob("katex-*")
+    assert f'const KATEX = "/static/vendor/{katex.name}/";' in (ROOT / "static/sw.js").read_text()
+    fonts = re.findall(r"url\((fonts/[^)]+\.woff2)\)", (katex / "katex.min.css").read_text())
+    assert fonts
+    assert all((katex / font).is_file() for font in fonts)

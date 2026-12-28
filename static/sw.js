@@ -27,7 +27,9 @@ const CACHE = "lectio-offline-v3";
 // The reader shell: without these a cached article renders as unstyled HTML and
 // its pagination never runs. outbox.js is shell too — an article read offline
 // with no outbox is an article you cannot act on.
+const KATEX = "/static/vendor/katex-0.19.4/";
 const SHELL = [
+  KATEX + "katex.min.css", KATEX + "katex.min.js", KATEX + "auto-render.min.js",
   "/static/reader.css", "/static/reader.js", "/static/outbox.js", "/static/image-overlay.css", "/static/image-overlay.js",
 ];
 
@@ -46,7 +48,13 @@ self.addEventListener("install", (event) => {
   // WebView there is no second tab to wait for, so the default would just
   // strand the worker in "waiting" forever.
   event.waitUntil(
-    caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" }))))
+    caches.open(CACHE).then(async (c) => {
+      const fresh = (urls) => c.addAll(urls.map((u) => new Request(u, { cache: "reload" })));
+      await fresh(SHELL);
+      // The math fonts, listed by KaTeX's own stylesheet so a version bump cannot leave a stale list behind.
+      const css = await (await c.match(KATEX + "katex.min.css")).text();
+      await fresh((css.match(/fonts\/[\w-]+\.woff2/g) || []).map((f) => KATEX + f));
+    })
       .catch(() => {})
       .then(() => self.skipWaiting())
   );
