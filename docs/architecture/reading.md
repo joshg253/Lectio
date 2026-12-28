@@ -236,6 +236,9 @@ match there returned the cached browse page for every article, a cache miss that
 looked like a successful navigation going nowhere. `ignoreSearch` is for
 `/static` assets whose `?v=` moved, and nothing else.
 
+**The shell includes KaTeX**, fonts too, so an article with math renders offline even if none was ever opened online. The worker reads the
+font list from KaTeX's own stylesheet; the `KATEX` path in `sw.js` moves with each version bump.
+
 **Precaching is driven by the page, but images are derived by the worker.** The
 page sends articles only — the hrefs the list actually renders, never
 server-proposed URLs, since the server built those without the active sort and
