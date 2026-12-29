@@ -193,3 +193,40 @@ def test_a_short_run_of_1000px_panels_is_not_treated_as_composites():
     dims = [(800, 970), (800, 972), (800, 1000), (800, 1000)]
     out, _ = _inject(page=_sized(dims))
     assert len(_srcs(out)) == 4
+
+
+def test_composites_followed_by_bonus_art_still_replace_the_singles():
+    """Table Top 238: banner, four singles, their composite, then two bonus images."""
+    dims = [(800, 200)] + [(800, 970 + i) for i in range(4)] + [(800, 1000), (800, 1135), (800, 565)]
+    out, _ = _inject(page=_sized(dims))
+    assert [u.rsplit("/", 1)[1] for u in _srcs(out)] == ["0.jpg", "5.jpg", "6.jpg", "7.jpg"]
+    assert "source-gallery" not in out
+
+
+def test_a_1000px_panel_mid_episode_without_four_singles_per_composite_is_kept():
+    dims = [(800, 970 + i) for i in range(6)] + [(800, 1000), (800, 900)]
+    out, _ = _inject(page=_sized(dims))
+    assert len(_srcs(out)) == 8
+
+
+def _names(out):
+    return [u.rsplit("/", 1)[1] for u in _srcs(out)]
+
+
+def test_strip_slices_before_a_1000px_slice_are_never_dropped():
+    for dims in ([(800, 1280)] * 4 + [(800, 1000)] + [(800, 1280)] * 3, [(800, 200)] + [(800, 1280)] * 9 + [(800, 1000)]):
+        out, _ = _inject(page=_sized(dims))
+        assert len(_srcs(out)) == len(dims)
+
+
+def test_a_mid_episode_composite_needs_an_opening_banner():
+    """Discrete panels where the fifth happens to be 800x1000: nothing marks them as repeated."""
+    dims = [(800, 970), (800, 985), (800, 960), (800, 990), (800, 1000), (800, 975)]
+    out, _ = _inject(page=_sized(dims))
+    assert len(_srcs(out)) == 6
+
+
+def test_a_later_1000px_bonus_does_not_hide_the_composite():
+    dims = [(800, 200)] + [(800, 970)] * 4 + [(800, 1000), (800, 1135), (800, 1000)]
+    out, _ = _inject(page=_sized(dims))
+    assert _names(out) == ["0.jpg", "5.jpg", "6.jpg", "7.jpg"]

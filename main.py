@@ -16432,13 +16432,25 @@ def _img_int_attr(tag: str, name: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def _is_tileable_panel(img: str) -> bool:
-    """A discrete panel: declared width and height, panel-sized, at most 1.3 tall-to-wide, and not floated.
+def _tall_panels_are_pages(content_html: str) -> bool:
+    """True when the body's taller-than-1.3 images read as separate pages: at least three, no two the same height.
 
-    Same rule as the Webtoons grid: taller slices are one strip cut into pieces and must stay stacked, and an image with no
-    dimensions cannot be judged. A button or note falls outside the size window; a title banner inside it tiles full width."""
+    A strip cut into slices repeats its slice height; hand-drawn pages rarely do."""
+    heights = []
+    for img in _IMG_TAG_RE.findall(content_html):
+        w, h = _img_int_attr(img, "width"), _img_int_attr(img, "height")
+        if w and h and _TILE_MIN_PANEL_WIDTH <= w <= _TILE_MAX_PANEL_WIDTH and 13 * w < h * 10 <= 18 * w:
+            heights.append(h)
+    return len(heights) >= 3 and len(set(heights)) == len(heights)
+
+
+def _is_tileable_panel(img: str, max_tenths: int = 13) -> bool:
+    """A discrete panel: declared width and height, panel-sized, at most ``max_tenths``/10 tall-to-wide, and not floated.
+
+    Taller slices are one strip cut into pieces and must stay stacked, and an image with no dimensions cannot be judged. A button
+    or note falls outside the size window; a title banner inside it tiles full width."""
     w, h = _img_int_attr(img, "width"), _img_int_attr(img, "height")
-    if not w or not h or not _TILE_MIN_PANEL_WIDTH <= w <= _TILE_MAX_PANEL_WIDTH or h * 10 > w * 13:
+    if not w or not h or not _TILE_MIN_PANEL_WIDTH <= w <= _TILE_MAX_PANEL_WIDTH or h * 10 > w * max_tenths:
         return False
     return not re.search(r"float\s*:", img, re.IGNORECASE)
 
@@ -16459,6 +16471,7 @@ def _tile_inline_webcomic_panels(content_html: str) -> tuple[str, bool]:
     run: list[tuple[str, list[str]]] = []
     pos = 0
     tiled = False
+    max_tenths = 18 if _tall_panels_are_pages(content_html) else 13
 
     def flush() -> None:
         nonlocal tiled
@@ -16479,7 +16492,7 @@ def _tile_inline_webcomic_panels(content_html: str) -> tuple[str, bool]:
             out.append(gap)
         pos = m.end()
         imgs = _IMG_TAG_RE.findall(m.group(1))
-        if all(_is_tileable_panel(img) for img in imgs):
+        if all(_is_tileable_panel(img, max_tenths) for img in imgs):
             run.append((m.group(0), imgs))
         else:
             flush()
@@ -17139,9 +17152,8 @@ _WEBTOONS_PANEL_MAX_RATIO = 1.3
 _WEBTOONS_BANNER_MAX_RATIO = 0.5
 _WEBTOONS_MIN_TILED_PANELS = 2
 # Some creators (Table Top) post every panel singly and then repeat them as
-# exactly 800x1000 four-panel composites at the end. A trailing run of those,
-# preceded by at least four singles per composite, is the same content twice:
-# keep the composites and drop the singles.
+# exactly 800x1000 four-panel composites (see `_webtoons_composite_start`): keep
+# the composites and what follows, and drop the singles.
 _WEBTOONS_COMPOSITE_SIZE = (800.0, 1000.0)
 _WEBTOONS_COMPOSITE_PANELS = 4
 
@@ -17160,6 +17172,36 @@ def _webtoons_public_slice_url(url: str) -> str:
     url = html.unescape(url).strip()
     url = url.split("?", 1)[0]  # ?type=q90 / ?type=optimize
     return url.replace("//webtoon-phinf.", "//swebtoon-phinf.")
+
+
+def _webtoons_composite_start(
+    panels: list[str], sizes: dict[str, tuple[float, float]], ratios: dict[str, float], wide: frozenset[str]
+) -> int | None:
+    """Index where the composites that repeat the earlier singles begin, or None when nothing reads as repeated.
+
+    Either the first composite-sized run follows exactly four singles each and the episode opens on a banner (bonus art may
+    follow), or a trailing run follows at least four each. Every single must be panel-shaped: strip slices are never dropped."""
+    is_composite = [sizes.get(u) == _WEBTOONS_COMPOSITE_SIZE for u in panels]
+    if True not in is_composite:
+        return None
+
+    def singles_before(start: int) -> int:
+        singles = [u for u in panels[:start] if u not in wide]
+        return len(singles) if all(ratios.get(u, 99.0) <= _WEBTOONS_PANEL_MAX_RATIO for u in singles) else 0
+
+    first = is_composite.index(True)
+    end = first
+    while end < len(panels) and is_composite[end]:
+        end += 1
+    if panels[0] in wide and singles_before(first) == _WEBTOONS_COMPOSITE_PANELS * (end - first):
+        return first
+    start = len(panels)
+    while start and is_composite[start - 1]:
+        start -= 1
+    trail = len(panels) - start
+    if trail and singles_before(start) >= _WEBTOONS_COMPOSITE_PANELS * trail:
+        return start
+    return None
 
 
 def _inject_webtoons_episode_panels(content_html, entry, feed_url: str, lead_image_url):
@@ -17215,15 +17257,10 @@ def _inject_webtoons_episode_panels(content_html, entry, feed_url: str, lead_ima
     # Scribbles) gains nothing from the rewrite — but it costs nothing either,
     # and the strip-then-inject leaves exactly the same picture in place.
     wide = frozenset(u for u in panels if ratios.get(u, 1.0) < _WEBTOONS_BANNER_MAX_RATIO)
-    # Strip the repeated singles when the episode ends in four-panel composites.
-    trail = 0
-    for u in reversed(panels):
-        if sizes.get(u) != _WEBTOONS_COMPOSITE_SIZE:
-            break
-        trail += 1
-    singles = [u for u in panels[: len(panels) - trail] if u not in wide]
-    if trail and len(singles) >= _WEBTOONS_COMPOSITE_PANELS * trail:
-        keep = [u for u in panels if u in wide or u in panels[len(panels) - trail :]]
+    # Strip the repeated singles when the episode carries four-panel composites of them.
+    composite_start = _webtoons_composite_start(panels, sizes, ratios, wide)
+    if composite_start is not None:
+        keep = [u for i, u in enumerate(panels) if i >= composite_start or u in wide]
         # Composites are already a grid: stacked, not tiled.
         return _panels_into_body(content_html, keep, _is_webtoons_body_img, wide=wide, tiled=False)
     body_panels = [u for u in panels if u not in wide]

@@ -92,3 +92,28 @@ def test_banner_panel_spans_both_columns():
     assert out.count('<figure class="source-gallery-wide">') == 1
     assert out.index("source-gallery-wide") < out.index("t.jpg")
     assert out.count("<figure>") == 2
+
+
+def _sized(*heights: int) -> str:
+    return "".join(f'<p><img src="{i}.jpg" width="800" height="{h}"/></p>' for i, h in enumerate(heights))
+
+
+def test_tall_pages_of_differing_heights_are_tiled():
+    """Separate comic pages, not slices of one strip: a cutter repeats its slice height."""
+    out, tiled = main._tile_inline_webcomic_panels(_sized(1371, 1271, 1381, 1304))
+    assert tiled and out.count("<figure>") == 4
+
+
+def test_tall_images_that_repeat_a_height_stay_stacked():
+    body = _sized(1280, 1280, 1279, 1270)
+    assert main._tile_inline_webcomic_panels(body) == (body, False)
+
+
+def test_two_tall_images_are_too_few_to_judge():
+    body = _sized(1371, 1271)
+    assert main._tile_inline_webcomic_panels(body) == (body, False)
+
+
+def test_images_past_the_page_ratio_stay_stacked():
+    body = _sized(1500, 1510, 1520)
+    assert main._tile_inline_webcomic_panels(body) == (body, False)

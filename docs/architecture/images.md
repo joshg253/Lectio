@@ -1070,13 +1070,17 @@ The stored body keeps the `<svg>` inline; the thumbnail rebuilds the same markup
 
 `_inject_webtoons_episode_panels` reads each slice's `width`/`height` off the page. If every non-banner slice is at most 1.3 tall-to-wide, the episode is discrete panels (Table Top: ~800x970) and renders in the 2-across `.source-gallery` grid; banners under 0.5 span both columns. Taller slices (up to 800x1280) are one strip cut into pieces, so they stay stacked to keep the reading order. Missing dimensions also stay stacked.
 
-When the episode ends in a run of exactly 800x1000 slices and has at least four singles per slice before it, those are four-panel composites repeating the singles (Table Top); the singles are dropped and the banner plus composites render stacked.
+Slices of exactly 800x1000 are read as four-panel composites repeating the singles before them (Table Top) in two cases: the first such run
+follows exactly four singles each in an episode that opens on a banner (bonus art may follow), or a trailing run follows at least four
+singles each. Every single must be at most 1.3 tall-to-wide. The singles are dropped and the banner, composites and anything after render
+stacked.
 
 ## Inline webcomic panels tile too
 
 A webcomic feed whose body already carries every panel (six images in one paragraph, or one per paragraph) never reaches
 `inject_source_images`. `_tile_inline_webcomic_panels` folds a run of two or more discrete panels into the same `.source-gallery` grid,
 before the lead-image opener strip so panel 1 is not pulled out as a hero above it. A panel needs declared width and height, a width of
-300-1200, at most 1.3 tall-to-wide (the Webtoons rule: taller slices are one strip cut up) and no float; anything else ends the run and is
-kept verbatim, as is a run of one. A panel under 0.5 tall-to-wide (a title banner) spans both columns. Ad images are stripped first. The
-separate lead is dropped only when it is one of the tiled panels.
+300-1200, at most 1.3 tall-to-wide (taller slices are one strip cut up) and no float. The limit rises to 1.8 when the body has at least
+three images between those ratios and no two share a height: those are separate pages, since a fixed-height slicer repeats its slice height.
+Anything else ends the run and is kept verbatim, as is a run of one. A panel under 0.5 tall-to-wide (a title banner) spans both columns. Ad
+images are stripped first. The separate lead is dropped only when it is one of the tiled panels.
