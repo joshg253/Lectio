@@ -239,9 +239,13 @@ def _fetch_post(at_uri: str) -> dict | None:
         LOGGER.warning("[bsky] getPosts failed for %s: %s", at_uri, exc)
         post = None
         # A 4xx (429 included) is the server saying no: keep the full TTL. Otherwise backdate so the entry expires early.
-        if not (isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code < 500):
+        if not (isinstance(exc, httpx.HTTPStatusError) and 400 <= exc.response.status_code < 500):
             stored_at = time.time() - _TTL_SECONDS + _FAILURE_TTL_SECONDS
     with _cache_lock:
+        hit = _cache.get(at_uri)
+        # A concurrent lookup may have succeeded while this one was failing: keep its post.
+        if post is None and hit and hit[1] is not None and now - hit[0] < _TTL_SECONDS:
+            return hit[1]
         _cache[at_uri] = (stored_at, post)
         _evict_locked(now, at_uri)
     return post

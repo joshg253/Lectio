@@ -346,7 +346,10 @@ def test_a_failed_fetch_is_retried_after_a_short_wait(monkeypatch):
     assert bluesky.fetch_post_images(uri) == []
     assert bluesky.fetch_post_video(uri) is None
     assert len(calls) == 1, "one pane render makes one attempt"
-    now[0] += 61
+    now[0] += 59
+    bluesky.fetch_post_images(uri)
+    assert len(calls) == 1
+    now[0] += 2
     bluesky.fetch_post_images(uri)
     assert len(calls) == 2
 
@@ -382,9 +385,12 @@ def test_a_rate_limited_fetch_is_not_retried_within_the_hour(monkeypatch):
     uri = "at://did:plc:abc/app.bsky.feed.post/xyz"
 
     bluesky.fetch_post_images(uri)
-    now[0] += 61
+    now[0] += 3599
     bluesky.fetch_post_images(uri)
     assert len(calls) == 1
+    now[0] += 2
+    bluesky.fetch_post_images(uri)
+    assert len(calls) == 2
 
 
 def test_a_failure_survives_eviction_of_a_full_cache(monkeypatch):
@@ -396,3 +402,43 @@ def test_a_failure_survives_eviction_of_a_full_cache(monkeypatch):
     bluesky.fetch_post_images(uri)
     bluesky.fetch_post_video(uri)
     assert len(calls) == 1
+
+
+def test_a_redirect_is_retried_like_a_server_error(monkeypatch):
+    request = bluesky.httpx.Request("GET", "https://example.com")
+    exc = bluesky.httpx.HTTPStatusError("302", request=request, response=bluesky.httpx.Response(302, request=request))
+    calls = _failing_client(monkeypatch, exc)
+    now = [1000.0]
+    monkeypatch.setattr(bluesky.time, "time", lambda: now[0])
+    uri = "at://did:plc:abc/app.bsky.feed.post/xyz"
+
+    bluesky.fetch_post_images(uri)
+    now[0] += 61
+    bluesky.fetch_post_images(uri)
+    assert len(calls) == 2
+
+
+def test_a_late_failure_does_not_replace_a_cached_post(monkeypatch):
+    """Two requests miss at once; the one that fails finishes after the one that succeeded."""
+    uri = "at://did:plc:abc/app.bsky.feed.post/xyz"
+    post = {"embed": {}}
+
+    class _Client:
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, params=None):
+            bluesky._cache[uri] = (bluesky.time.time(), post)
+            raise bluesky.httpx.ReadTimeout("slow")
+
+    monkeypatch.setattr(bluesky.httpx, "Client", _Client)
+    monkeypatch.setattr(bluesky, "_cache", {})
+
+    assert bluesky._fetch_post(uri) == post
+    assert bluesky._cache[uri][1] == post
