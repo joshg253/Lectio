@@ -16436,11 +16436,8 @@ def _tall_panels_are_pages(content_html: str) -> bool:
     """True when the body's taller-than-1.3 images read as separate pages: at least three, no two the same height.
 
     A strip cut into slices repeats its slice height; hand-drawn pages rarely do."""
-    heights = []
-    for img in _IMG_TAG_RE.findall(content_html):
-        w, h = _img_int_attr(img, "width"), _img_int_attr(img, "height")
-        if w and h and _TILE_MIN_PANEL_WIDTH <= w <= _TILE_MAX_PANEL_WIDTH and 13 * w < h * 10 <= 18 * w:
-            heights.append(h)
+    imgs = [img for m in _PANEL_PARA_RE.finditer(content_html) for img in _IMG_TAG_RE.findall(m.group(1))]
+    heights = [_img_int_attr(img, "height") for img in imgs if _is_tileable_panel(img, 18) and not _is_tileable_panel(img)]
     return len(heights) >= 3 and len(set(heights)) == len(heights)
 
 

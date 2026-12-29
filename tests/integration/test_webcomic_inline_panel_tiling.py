@@ -117,3 +117,8 @@ def test_two_tall_images_are_too_few_to_judge():
 def test_images_past_the_page_ratio_stay_stacked():
     body = _sized(1500, 1510, 1520)
     assert main._tile_inline_webcomic_panels(body) == (body, False)
+
+
+def test_images_outside_panel_paragraphs_do_not_make_tall_slices_pages():
+    body = _sized(1280, 1270) + "".join(f'<div>x <img src="o{h}.jpg" width="800" height="{h}"/></div>' for h in (1400, 1410))
+    assert main._tile_inline_webcomic_panels(body) == (body, False)

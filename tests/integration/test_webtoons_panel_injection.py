@@ -216,14 +216,14 @@ def _names(out):
 def test_strip_slices_before_a_1000px_slice_are_never_dropped():
     for dims in ([(800, 1280)] * 4 + [(800, 1000)] + [(800, 1280)] * 3, [(800, 200)] + [(800, 1280)] * 9 + [(800, 1000)]):
         out, _ = _inject(page=_sized(dims))
-        assert len(_srcs(out)) == len(dims)
+        assert _names(out) == [f"{i}.jpg" for i in range(len(dims))]
 
 
 def test_a_mid_episode_composite_needs_an_opening_banner():
     """Discrete panels where the fifth happens to be 800x1000: nothing marks them as repeated."""
     dims = [(800, 970), (800, 985), (800, 960), (800, 990), (800, 1000), (800, 975)]
     out, _ = _inject(page=_sized(dims))
-    assert len(_srcs(out)) == 6
+    assert _names(out) == [f"{i}.jpg" for i in range(6)]
 
 
 def test_a_later_1000px_bonus_does_not_hide_the_composite():
