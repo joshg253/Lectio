@@ -34,7 +34,8 @@ _BSKY_FEED_RE = re.compile(r"^https?://bsky\.app/profile/[^/]+/rss/?$", re.IGNOR
 
 _API_GET_POSTS = "https://public.api.bsky.app/xrpc/app.bsky.feed.getPosts"
 _USER_AGENT = "Lectio/1.0 (+https://github.com/joshg253/Lectio)"
-_HTTP_TIMEOUT = 15.0
+# The pane render waits on this call, so it is short.
+_HTTP_TIMEOUT = 6.0
 
 # at:// URI -> (fetched_at, post_dict_or_None). Small in-memory TTL cache so list
 # thumbnails/pane rendering don't re-hit the API for every render. Caching the
@@ -44,9 +45,11 @@ _cache: dict[str, tuple[float, dict | None]] = {}
 _cache_lock = threading.Lock()
 _TTL_SECONDS = 3600.0
 _CACHE_MAX = 2000  # bound the cache so a long-running process can't grow unbounded
+# A failed fetch is remembered only this long: long enough that one render asks once, short enough that a timeout clears itself.
+_FAILURE_TTL_SECONDS = 60.0
 
 
-def _evict_locked(now: float) -> None:
+def _evict_locked(now: float, keep: str) -> None:
     """Drop expired entries; if still over the cap, drop the oldest. Caller holds
     ``_cache_lock``."""
     expired = [k for k, (ts, _) in _cache.items() if now - ts >= _TTL_SECONDS]
@@ -54,7 +57,7 @@ def _evict_locked(now: float) -> None:
         del _cache[k]
     if len(_cache) > _CACHE_MAX:
         # Oldest-first eviction down to the cap.
-        for k in sorted(_cache, key=lambda k: _cache[k][0])[: len(_cache) - _CACHE_MAX]:
+        for k in sorted(_cache.keys() - {keep}, key=lambda k: _cache[k][0])[: len(_cache) - _CACHE_MAX]:
             del _cache[k]
 
 
@@ -224,6 +227,7 @@ def _fetch_post(at_uri: str) -> dict | None:
         if hit and now - hit[0] < _TTL_SECONDS:
             return hit[1]
     post: dict | None = None
+    stored_at = now
     try:
         with httpx.Client(timeout=_HTTP_TIMEOUT, headers={"User-Agent": _USER_AGENT}) as client:
             resp = client.get(_API_GET_POSTS, params={"uris": at_uri})
@@ -234,9 +238,16 @@ def _fetch_post(at_uri: str) -> dict | None:
     except Exception as exc:  # noqa: BLE001
         LOGGER.warning("[bsky] getPosts failed for %s: %s", at_uri, exc)
         post = None
+        # A 4xx (429 included) is the server saying no: keep the full TTL. Otherwise backdate so the entry expires early.
+        if not (isinstance(exc, httpx.HTTPStatusError) and 400 <= exc.response.status_code < 500):
+            stored_at = time.time() - _TTL_SECONDS + _FAILURE_TTL_SECONDS
     with _cache_lock:
-        _cache[at_uri] = (now, post)
-        _evict_locked(now)
+        hit = _cache.get(at_uri)
+        # A concurrent lookup may have succeeded while this one was failing: keep its post.
+        if post is None and hit and hit[1] is not None and now - hit[0] < _TTL_SECONDS:
+            return hit[1]
+        _cache[at_uri] = (stored_at, post)
+        _evict_locked(now, at_uri)
     return post
 
 
@@ -244,7 +255,7 @@ def fetch_post_images(at_uri: str | None) -> list[str]:
     """Return the CDN image URLs for a Bluesky post given its ``at://`` URI —
     a video post's static thumbnail counts as an "image" here too.
 
-    Cached in-memory for an hour. Returns [] on any error or for a post with no
+    Cached in-memory for an hour (see ``_fetch_post`` for failures). Returns [] on any error or for a post with no
     images (e.g. text-only or external-link embeds)."""
     if not at_uri or not at_uri.startswith("at://"):
         return []

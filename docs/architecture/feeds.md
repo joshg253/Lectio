@@ -673,7 +673,8 @@ the article body. No auth and no label check at this layer — subscribing to th
 external link card use the card's thumb as the list thumbnail and render the card (thumb + title link) in the body; the plain-text RSS body
 gets real line breaks. A quote-post with no media of its own falls back to the quoted post's images/video/card (one level only; the post's
 own media is never displaced), and the body gets a "Quoting @handle" link to it (after the post's own media, before the quoted media).
-Cached in-memory (1h TTL) so list rendering doesn't re-hit the API.
+Cached in-memory (1h TTL) so list rendering doesn't re-hit the API; a timeout or server error is cached for only 60s, and each request phase times out at 6s,
+since the article pane waits on it.
 
 - **Auth** — OAuth2. Public galleries use the *client-credentials* grant; the *authorization_code* grant (PKCE — DeviantArt requires `code_challenge`) connects the user's account for watch-list access. Tokens are stored per-user and auto-refreshed; the token request tries with-secret then without, tolerating both confidential and public clients.
 - **Watch feed** (preferred) — one combined feed from `/browse/deviantsyouwatch` (everyone you Watch), instead of one feed per artist. A few paginated calls per refresh keep it under DeviantArt's strict per-user rate limit (`DeviantArtRateLimited` aborts bulk work cleanly; the scheduled refresh is round-robin capped).
