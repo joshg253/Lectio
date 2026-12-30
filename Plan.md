@@ -30,7 +30,9 @@ Found by reading, not reproduced. Not in `_feed_url_tables`: `entry_content_edit
 
 ## Tier 2 — small, decided fixes
 
-None open.
+**No response size limit on most outbound fetches.** `url_guard.safe_get` reads the whole body, so a hostile server can exhaust memory.
+`httpx` 0.29.0 makes it worse (unbounded decompression, stacked `Content-Encoding`; Snyk reports two advisories, fix not yet released).
+Take the `httpx` release when it lands, and give `safe_get` a byte cap.
 
 ## Tier 3 — sized, ready to build
 
