@@ -2,7 +2,7 @@
 
 Open work only. Anything shipped lives in git history and, where it still explains why the code looks the way it does, in ARCHITECTURE.md.
 
-Last reprioritized 2026-12-13. Within a tier, items are listed in the order to pick them up.
+Last reprioritized 2026-12-30. Within a tier, items are listed in the order to pick them up.
 
 - **Tier 1** — bugs that get in the way of clearing unread or lose data.
 - **Tier 2** — small, decided fixes.
@@ -14,13 +14,6 @@ Last reprioritized 2026-12-13. Within a tier, items are listed in the order to p
 
 ## Tier 1 — bugs worth doing first
 
-### Change URL migration is not atomic (2026-12-27)
-
-From review, not reproduced. The reader, meta and archive databases are migrated separately, so a crash or a locked DB can leave state on
-the old URL while the change reports success (failures are now logged). A retry cannot finish it: reader no longer has the old URL. A refresh
-or a delivery in flight during the change can also re-send an entry, or keep the claim of a failed send so it is not retried. A host move
-whose reader DB stays locked through every retry can likewise leave a re-created entry unclaimed and looking just arrived.
-
 ### Change URL leaves some per-feed data behind (2026-12-23)
 
 Found by reading, not reproduced. Not in `_feed_url_tables`: `entry_content_edits`, `entry_content_overrides`, `entry_title_overrides`,
@@ -28,20 +21,30 @@ Found by reading, not reproduced. Not in `_feed_url_tables`: `entry_content_edit
 `tailscale_feeds`, `flaresolverr_feeds`. Also decide whether one-row-per-feed settings should replace a leftover row under the new URL
 (today the leftover wins).
 
+### Change URL migration is not atomic (2026-12-27)
+
+From review, not reproduced. The reader, meta and archive databases are migrated separately, so a crash or a locked DB can leave state on
+the old URL while the change reports success (failures are now logged). A retry cannot finish it: reader no longer has the old URL. A refresh
+or a delivery in flight during the change can also re-send an entry, or keep the claim of a failed send so it is not retried. A host move
+whose reader DB stays locked through every retry can likewise leave a re-created entry unclaimed and looking just arrived.
+
 ## Tier 2 — small, decided fixes
 
+**Combine takes no per-feed lock.** A refresh writing to a source between the migration and the delete loses those articles (PR #532
+review).
+
 **No response size limit on most outbound fetches.** `url_guard.safe_get` reads the whole body, so a hostile server can exhaust memory.
-`httpx` 0.29.0 makes it worse (unbounded decompression, stacked `Content-Encoding`; Snyk reports two advisories, fix not yet released).
-Take the `httpx` release when it lands, and give `safe_get` a byte cap.
+`httpx` 0.29.0 makes it worse (unbounded decompression, stacked `Content-Encoding`; Snyk reports two advisories, no release past 0.29.0 as
+of 2026-12-30). Take the `httpx` release when it lands, and give `safe_get` a byte cap.
 
 ## Tier 3 — sized, ready to build
 
 ### FakeFeedz Enhancements (2026-10-16)
 
-Setting up three page feeds took many round trips because the Add Feed dialog only exposes the listing-page selector; `content_selector`
-is a hidden field. Parts in rough value order; build 1 first, then 6 and 4:
+Setting up three page feeds took many round trips because the Add Feed dialog previews only the listing page. Parts in rough value
+order; build 1 first, then 6 and 4:
 
-1. Visible "Post body" selector (accepts `START >> END`) plus a "Preview first post" button showing the extracted body and images.
+1. A "Preview first post" button showing the body and images the content selector extracts, and mention `START >> END` in its hint.
 2. Richer item preview: per-item date (or "no date found"), the thumbnail that would be used, and a flag on URL-as-title.
 3. Click-to-pick the body region in the existing picker (click the first element, then where it ends) and write the `START >> END`.
 4. Defaults when a post body is set: lead-image strategy "inline" (a page scan takes the site banner).
@@ -50,9 +53,9 @@ is a hidden field. Parts in rough value order; build 1 first, then 6 and 4:
 
 ### Replace hardcoded colors with theme variables (2026-11-22)
 
-`static/style.css` and `reader.css` hold roughly 430 hex colors outside variable definitions, while `static/themes/light.css` and `dark.css`
-define about 35 variables each. Audit which are legitimate (vendor code, one-off gradients), tokenize the rest, then check contrast per page
-in both themes. Retint tier; do it incrementally, per area.
+`static/style.css` and `reader.css` hold roughly 465 hex colors outside variable definitions (430 on 2026-11-22), while
+`static/themes/light.css` and `dark.css` define about 35 variables each. Audit which are legitimate (vendor code, one-off gradients),
+tokenize the rest, then check contrast per page in both themes. Retint tier; do it incrementally, per area.
 
 ## Tier 4 — needs a plan or a decision
 
@@ -60,7 +63,7 @@ in both themes. Retint tier; do it incrementally, per area.
 
 Dedup's only action today is "mark the newer copy read" — destructive, so the Safe tier requires
 body corroboration, which is why it finds nothing in the folders where duplicates actually pile up
-(aggregator vs. source, e.g. Hacker News). Combining removes the reason for that strictness: a
+(aggregator vs. source). Combining removes the reason for that strictness: a
 duplicate group renders as one entry (primary = richest body), other members appear as an
 "Also at:"/"Discussion:" line in the body rather than in the list; marking read marks the group;
 splitting restores members.
@@ -75,17 +78,14 @@ and the offline outbox both need to treat a group as one item. Worth a real plan
 
 ### Unify the escalation ladder as one fetch layer in front of every outbound content fetch
 
-Idea from Josh, 2026-09-23. Today the per-host escalation logic (`HostEscalationState`, honest UA →
-browser UA → FlareSolverr) is split across at least three places that don't share state cleanly:
-`services/page_fetch.py`'s `PageFetcher` (used by `main.py` and `services/lead_images.py`),
-`services/feed_discovery.py`'s own separate, older `_get_with_escalation`/`HostEscalationState`
-(feed refresh's fetch path), and `main.py`'s `/api/img` proxy, which doesn't escalate at all — it
-only *borrows* FlareSolverr-solved cookies from a prior `PageFetcher` solve for the same host
-(`page_fetcher.cookies_for_host`), one-way and only when a page fetch happened to solve that host
-first. That gap is the likely root cause of the Parked "play.nobleknight.com images 403 despite
-FlareSolverr cookie reuse" item — no page fetch ever solved that host, so there's no cookie to
-borrow, and the image path has no fallback of its own. `/api/favicon` and thumbnail generation are
-unaudited but likely the same shape.
+Idea from Josh, 2026-09-23. Today the per-host escalation logic (`HostEscalationState`, honest UA → browser UA → FlareSolverr) is split
+across at least three places that don't share state cleanly: `services/page_fetch.py`'s `PageFetcher` (used by `main.py` and
+`services/lead_images.py`), `services/feed_discovery.py`'s own separate, older `_get_with_escalation`/`HostEscalationState` (feed refresh's
+fetch path), and `main.py`'s `/api/img` proxy, which doesn't escalate at all — it only *borrows* FlareSolverr-solved cookies from a prior
+`PageFetcher` solve for the same host (`page_fetcher.cookies_for_host`), one-way and only when a page fetch happened to solve that host
+first. That gap is the likely root cause of the Parked "one image host answers 403 despite FlareSolverr cookie reuse" item — no page fetch
+ever solved that host, so there's no cookie to borrow, and the image path has no fallback of its own. `/api/favicon` and thumbnail
+generation are unaudited but likely the same shape.
 
 The idea: one shared fetch layer (`PageFetcher`, extended, or a new front for it) that every
 content-fetching call site goes through — feed refresh, page/readability fetch, `/api/img`,
@@ -125,7 +125,7 @@ Folded in (2026-10-18): (a) the dormant in-app star-mode tree and JS that the Re
 `/api/feed-thumb`, `/api/img`, `/api/favicon` to a small `routes/media.py`; `/api/save` and `/api/bookmarklet/save` to
 `routes/saved.py`; `/api/unread-counts` has no owner yet, decide then; (c) the shared rendering core (`_home_inner`,
 `list_entries_for_feeds`, `get_entry_detail`, `build_reader_page`, reused by `/`, `/read`, pane-swap and the greader/fever/v1 APIs) is
-step 15's last item, not a mechanical split. Sequencing: land "Inline SVG in feed content is mangled at ingest" before step 12, and
+step 15's last item, not a mechanical split. Sequencing:
 do "Unify the escalation ladder" before or after step 12 and the `routes/media.py` move, never between (it touches `/api/img`).
 
 ### Article edit history (2026-11-01)
@@ -164,7 +164,7 @@ pick up only when ready to invest. Value order:
    the live page merely *hides* (uBlock cosmetic filters, dismissed cookie walls). Walking the DOM
    and dropping hidden/zero-size nodes before POSTing would make "what you see is exactly what
    saves" true, ending a whole class of server-side widget whack-a-mole.
-2. **Deliver tags already extracted from bot-walled pages** (ArtStation and one other site show
+2. **Deliver tags already extracted from bot-walled pages** (two sites show
    per-post tags on the page but ship none in the feed, and the server can't reach either page).
    The extractor (`extract_page_tags`) is done — only delivery is missing: POST the open page's DOM
    to a route. Trigger on Keep, not per entry. (Cookie harvesting was considered and rejected:
@@ -227,7 +227,6 @@ filed into a related feed by auto-filing.
 ### Small leftovers
 
 - Folder Properties shows a subfolder's toggle unticked while an ancestor's tick applies; say it is inherited.
-- Combine takes no per-feed lock: a refresh writing to a source between the migration and the delete loses those articles (PR #532 review).
 - The lead-image thumbnail, escalation probe, YouTube and podcast-audio parses omit response headers. They read only URLs, ids or a
   truthiness check; pass `feedparser_response_headers` if one starts reading titles.
 
@@ -251,28 +250,33 @@ filed into a related feed by auto-filing.
 - The page ladder's 6h host cooldown trips on a single URL exhausting every tier, which silences autofetch for the whole host. Requiring
   two consecutive exhausted fetches would soften that but sends one more request at a host that is blocking us; weigh against the
   good-web-citizen rule before changing (existing tests assume one).
-- Lazy-loaded embeds recovered from the raw page are appended at the end of the article, not placed where they were. A per-site
-  plugin could re-insert each into its empty `.tve_responsive_video_container` (guitarchalk has ~30 per lesson).
+- Lazy-loaded embeds recovered from the raw page are appended at the end of the article, not placed where they were. A per-site plugin could
+  re-insert each into its empty `.tve_responsive_video_container` (one lesson site has ~30 per page).
 - Already-stored posts that lost embeds to the old `data-src` drop need a re-fetch to get them back.
 
 ### FlareSolverr slot fairness
 
-The single shared solve slot is a plain semaphore: ingest drains (page topics, full content) and an entry-open fetch compete for it with no priority, and a waiter gives up after 55s. gg.deals needs a ~16s solve per page and ignores the saved cookies, so flipping through several posts right after a refresh can starve an open-time fetch (it now just fails without cooling the host; reopen retries). Fix when it bites: give interactive fetches priority over background ones, and log a failed open-time page-tag fetch.
+The single shared solve slot is a plain semaphore: ingest drains (page topics, full content) and an entry-open fetch compete for it with no
+priority, and a waiter gives up after 55s. One deals site needs a ~16s solve per page and ignores the saved cookies, so flipping through
+several posts right after a refresh can starve an open-time fetch (it now just fails without cooling the host; reopen retries). Fix when it
+bites: give interactive fetches priority over background ones, and log a failed open-time page-tag fetch.
 
-Related, same area, both predating the gg.deals work: a FlareSolverr *outage* (endpoint timeout or HTTP error, as opposed to a busy slot) still records the 6-hour host block, and an ingest fetch that fails on every tier can land its `record_block` after a concurrent open's `record_success`, re-blocking a host that just worked. Fix with the same "the site was never actually tested" rule, and per-host attempt generations for the race.
+Related, same area: a FlareSolverr *outage* (endpoint timeout or HTTP error, as opposed to a busy slot) still records the 6-hour host block,
+and an ingest fetch that fails on every tier can land its `record_block` after a concurrent open's `record_success`, re-blocking a host that
+just worked. Fix with the same "the site was never actually tested" rule, and per-host attempt generations for the race.
 
 ### Page-fetch escalation ladder — follow-ups
 
-- Broaden `extract_page_tags`'s recognized markup patterns as new gaps turn up (last full survey
-  covered ~622 feeds; ~210 genuinely have no taxonomy, ~107 still blocked, mostly ArtStation's
-  JS-heavy tag widget). No more broad surveys needed unless the untagged count grows a lot.
+- Broaden `extract_page_tags`'s recognized markup patterns as new gaps turn up (last full survey covered ~622 feeds; ~210 genuinely have no
+  taxonomy, ~107 still blocked, mostly one site's JS-heavy tag widget). No more broad surveys needed unless the untagged count grows a lot.
 - Persist `HostEscalationState` to a `host_fetch_tiers` table if in-memory proves insufficient.
 - Key `_autofetch_failed_hosts` on deepest-available-tier, same fix `HostEscalationState`'s
   cooldown got, if it matters in practice.
 
 ### HTTP/2-only feed hosts: 426 Upgrade Required (2026-10-12)
 
-Counted 2026-10-14: one feed across all users fails with `426` (an Apache host that serves only HTTP/2; `requests` is HTTP/1.1-only), so an `httpx[h2]` path isn't worth building yet. Revisit if a second host shows up: treat a 426 as a page-ladder escalation trigger and fetch it with `httpx[h2]`.
+No feed fails with `426` as of 2026-12-30 (one did on 2026-10-14: a host serving only HTTP/2, and `requests` is HTTP/1.1-only), so an
+`httpx[h2]` path isn't worth building. Revisit if it returns: treat a 426 as a page-ladder escalation trigger and fetch it with `httpx[h2]`.
 
 ### YouTube facade thumbnail recovery skips `data-lazy-src` (2026-10-19)
 
@@ -283,8 +287,8 @@ with the thumbnail only in `data-lazy-src` isn't recovered. One-line fix; do it 
 ### Page-topics auto-enable: mixed feeds
 
 `page_topics.enable_if_page_sourced` skips any feed that has even one RSS-sourced tag, so a feed with RSS section categories plus page-only
-topics (PC Gamer) is never auto-enabled when you filter on a topic; turn it on in Feed Properties. Fix when it bites: judge the tags named in
-the rule (seen only from the page → enable) instead of the whole feed.
+topics is never auto-enabled when you filter on a topic; turn it on in Feed Properties. Fix when it bites: judge the tags named in the rule
+(seen only from the page → enable) instead of the whole feed.
 
 **Rendering and images**
 
@@ -296,22 +300,20 @@ the rule (seen only from the page → enable) instead of the whole feed.
 
 ### One stored image per entry, but three feeds want two
 
-Three comic feeds want a different image in the list than in the article; Lectio stores one URL
-per entry and derives the list crop from it. Two of three needed a plugin/derivation (Penny
-Arcade, dresdencodak); the third needed nothing (`media_rss` already picks up the right
-publisher-supplied thumbnail) — check what a feed already provides before writing a plugin. General
-fix — a second stored URL + a per-feed "thumbnail source" setting — needs the startup migration;
-worth doing when a fourth feed wants it, not before.
+Three comic feeds want a different image in the list than in the article; Lectio stores one URL per entry and derives the list crop from it.
+Two of three needed a plugin/derivation; the third needed nothing (`media_rss` already picks up the right publisher-supplied thumbnail) —
+check what a feed already provides before writing a plugin. General fix — a second stored URL + a per-feed "thumbnail source" setting —
+needs the startup migration; worth doing when a fourth feed wants it, not before.
 
-### Valnet gallery duplicates on sibling sites
+### Gallery duplicates on sibling sites
 
-`HowToGeekPlugin` strips the duplicate carousel lists on howtogeek.com only. XDA, MakeUseOf, Screen Rant and other Valnet sites probably
-ship the same `.valnet-gallery` markup; verify one article per site before adding hosts.
+The duplicate-carousel plugin covers one site of a publisher network. Its sibling sites probably ship the same `.valnet-gallery` markup;
+verify one article per site before adding hosts.
 
 ### GitHub OpenGraph card 429s — watch for recurrence (2026-10-12)
 
-Hugo's feed has an empty description for every release, so the `opengraph.githubassets.com` card is the whole post. The v0.167.0 card
-returned 429 through `/api/img` (and from curl) while v0.166.0's returned 200 from the same container, so it looks like a per-URL
+One release feed has an empty description for every release, so the `opengraph.githubassets.com` card is the whole post. One release's card
+returned 429 through `/api/img` (and from curl) while the previous one returned 200 from the same container, so it looks like a per-URL
 GitHub-side hiccup, not our upgrade. If it recurs across releases: check whether a failed card fetch is negative-cached (it would stay blank
 after GitHub recovers) and whether the pane should retry.
 
@@ -360,12 +362,9 @@ the pristine body and the replayed ops) is shipped. Phase 2 would add a `feed_co
 + render-time matcher, a Cleanups section in Feed Properties showing match counts before promoting,
 and selector derivation from the recorded ops.
 
-Measured 2026-09-22: grown to 15 edited entries / 111 ops (from 4/67), spread across 9 feeds —
-7 on `lectio:saved`, one each on 8 real feeds (lwn.net, Scott Hanselman, commandlinefu, guitar-pro,
-OSNews, Lambgoat, kingcountyweeds, PBS NewsHour). Still not ready: the trigger is ≥3 edited entries
-on the *same* real feed, and every real feed still has exactly 1. Any future rule should key on
-entry-link host, not `feed_url` (most edits are on the `lectio:saved` pseudo-feed, which spans every
-site). Re-check the per-feed distribution periodically rather than assuming the old snapshot holds.
+Measured 2026-12-30: 16 entries with manual removals across 9 real feeds and `lectio:saved`, at most one per real feed. Still not ready:
+the trigger is ≥3 edited entries on the *same* real feed. Count only rows with non-empty `ops`; most rows in `entry_content_edits` are
+re-fetch snapshots. Any future rule should key on entry-link host, not `feed_url` (`lectio:saved` spans every site).
 
 ### Duration rules: prefetch coverage
 
@@ -399,8 +398,6 @@ if the exact tiers still leave real dupes behind after the cross-feed item above
 
 ### Auto-file saved articles — the tail
 
-- guitarplayer.com's 303 articles: decision made to look for/build a real feed rather than leave
-  them as one-off saves.
 - 166 already-converted stars (from a since-fixed backfill bug) can't be surgically reverted; the
   unstar-tagged pass removes them.
 
@@ -411,8 +408,8 @@ playlist, email, Quire, Pinterest). Build more only if actually wanted: save-to-
 as a rule action, Readwise/Reader, Wallabag. Each is small, reusing the existing engine.
 
 Instapaper API v2 (announced 2026-09-29): we only *save* via the Simple API (`/api/add`, username + password), which the post doesn't
-mention, so nothing is forced. xAuth shuts off 2027-09-30. If the Simple API is ever deprecated, or we want tags sent with a save,
-switch the sender to v2 with a personal access token (no password stored). Revisit if Instapaper announces anything about the Simple API.
+mention, so nothing is forced. xAuth shuts off 2027-09-30. If the Simple API is ever deprecated, or we want tags sent with a save, switch
+the sender to v2 with a personal access token (no password stored). None announced as of 2026-12-30.
 
 Readit (wereadit.com): send-to-Readit is blocked — their save endpoint is unreachable outside
 their own extension (Cloudflare). Import is blocked until they expose an export/API. The reverse
@@ -428,7 +425,6 @@ direction (Lectio receiving from the Readit extension's save protocol) already w
 - `lectio:saved` has ~4.7k tombstones and no publisher window, so the nightly sweep never removes them. Harmless now that the purge
   is one query per feed.
 - `_has_manual_tags_cache` is keyed per user but not per DB; the tagged-key entry is path-checked, the `"any"` entry is not.
-- `img_cache` is still 2.6 GB on disk after deleting 1.25 GB of oversized pinned rows; a `VACUUM` reclaims it (exclusive lock on the live DB: run it deliberately, after a WAL checkpoint).
 
 ### Page-weight reduction — optional follow-up
 
@@ -437,10 +433,9 @@ re-renders the full page server-side per fetch (~200KB). Bigger and optional.
 
 ### Stack updates
 
-`python:3.15-slim` and `uv:latest` are floating tags, so a cached base layer can go stale between rebuilds (`--pull` in
-`make rebuild`, or a digest pin bumped in the weekly sweep; both current 2026-09-30). The sibling containers (searxng, traefik, tailscale,
-browserless, redis, gluetun) run `:latest` from separate compose projects and were behind on 2026-09-30; pull and recreate by hand, which
-restarts the VPN, tailscale and traefik.
+`python:3.15-slim` and `uv:latest` are floating tags, so a cached base layer can go stale between rebuilds (`--pull` in `make rebuild`,
+or a digest pin bumped in the weekly sweep). The sibling containers run `:latest` from separate compose projects; pull and recreate them by
+hand in the sweep, which restarts the VPN, tailscale and traefik.
 
 ## Watch-lists
 
@@ -456,12 +451,9 @@ Nothing to do here until one of these recurs or a lead turns up.
 - On-screen-keyboard popup scrolls the post list to top — not reproduced in Playwright with
   viewport-resize emulation; needs a real-device screen recording.
 - `make rebuild` cycle is 100-130s — not investigated; revisit if it keeps coming up.
-- 5 tests fail locally with `outbound network blocked in tests` (reproduces on a clean commit too,
-  smells like sandbox-specific networking) — check real CI is clean before spending time on it.
-- play.nobleknight.com images 403 despite FlareSolverr cookie reuse — the solve never returns the
-  actual `cf_clearance` cookie for this host; would need per-image browser routing. Likely explained
-  by the fetch-unification idea in Tier 4 ("Unify the escalation ladder...") — no page fetch solved
-  this host first, so there's no cookie to borrow and the image path has no escalation of its own.
+- One image host answers 403 despite FlareSolverr cookie reuse — the solve never returns the actual `cf_clearance` cookie for this host;
+  would need per-image browser routing. Likely explained by the fetch-unification idea in Tier 4 ("Unify the escalation ladder...") — no
+  page fetch solved this host first, so there's no cookie to borrow and the image path has no escalation of its own.
 - A re-fetch once returned a different, unique article and the sibling-text guard didn't catch it
   (entry 26031) — the slug/title mismatch guard should have and didn't. Investigate if it recurs.
 - The scheduler's trickle case: a host feeding one byte per 29s could keep a refresh pass
@@ -470,21 +462,21 @@ Nothing to do here until one of these recurs or a lead turns up.
 - Article-nav post-swap binder exception — mitigated (no more hard-reload on failure), but the
   underlying binder exception still exists somewhere. Grab the console error if it recurs.
 
-### SMBC comic rejected as an ad
+### Comic strip rejected as an ad
 
 `trusts_image_filename` covers only the `_ad` filename check. A strip slug containing an ad-slot word (`sponsored`, `billboard`; see
 `_AD_SLOT_NAME_RE`) would still be rejected by `is_ad_url`. None seen.
 
-### Cloudflare-challenged image hosts (washingtonstatestandard)
+### Cloudflare-challenged image hosts
 
-Its images answer servers with a bot challenge (403, `cf-mitigated: challenge`), so `/api/img` (422) and `/thumb` (502) cannot fetch
-them, and the browser's own load is intermittently refused too (a proxied body image is hidden after the 422). An in-pane direct
-retry was tried and showed no effect on the live instance, so it was dropped; nothing more is possible without evading the block.
+One news site's images answer servers with a bot challenge (403, `cf-mitigated: challenge`), so `/api/img` (422) and `/thumb` (502) cannot
+fetch them, and the browser's own load is intermittently refused too (a proxied body image is hidden after the 422). An in-pane direct retry
+was tried and showed no effect on the live instance, so it was dropped; nothing more is possible without evading the block.
 
 ### og_scrape feeds with no og:image at all
 
-162 of 585 auto-detected `og_scrape` feeds have no `og:image` on their source page and correctly
-fall back to a body image. Not broken — just where a future "odd body image" report will come from.
+On an earlier survey, 162 of 585 auto-detected `og_scrape` feeds had no `og:image` on their source page and correctly fell back to a body
+image. Not broken — just where a future "odd body image" report will come from.
 
 ### Feed-tag suggestion suppression — do not attempt a third heuristic
 
@@ -522,12 +514,11 @@ pauses the process for every sample and freezes the live app.
 
 ### Free-threaded Python is blocked by lxml
 
-lxml hasn't declared free-threading support, forcing the GIL back on at import. Recheck when it
-does; nothing else blocks it. Rechecked 2026-10-15 on 3.15.0t: lxml and Pillow now ship `cp315t`
-wheels, but `import lxml.etree` still re-enables the GIL, so the blocker is unchanged.
+The locked lxml (6.x) re-enables the GIL at import; Pillow is fine. lxml 7.0, still in alpha on 2026-12-30, adds experimental
+free-threading support: recheck when 7.0 is released.
 
 ### Subinterpreters (`concurrent.interpreters`) are blocked by lxml and Pillow
 
-Checked 2026-11-16 on 3.15: `import lxml.etree` and `import PIL.Image` both fail inside a subinterpreter ("does not support
+Rechecked 2026-12-30 on 3.15: `import lxml.etree` and `import PIL.Image` both fail inside a subinterpreter ("does not support
 loading in subinterpreters"). Recheck with the free-threading item above. The one measured GIL stall was a query fix, not CPU-bound
 Python, so there is no known workload that would benefit.
