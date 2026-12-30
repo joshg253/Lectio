@@ -60,13 +60,16 @@ jobs:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
         run: snyk code test --sarif-file-output=snyk-code.sarif || [ $? -eq 1 ]
 
-      # Snyk can emit a non-numeric severity, which code scanning rejects.
-      - name: Normalize severities
+      # Snyk can emit a non-numeric severity, which code scanning rejects. It also keeps ignored findings, marked as suppressed,
+      # which code scanning would still show as open.
+      - name: Clean up SARIF
         if: ${{ !cancelled() }}
         run: |
           shopt -s nullglob
           for f in snyk-*.sarif; do
             sed -i -E 's/"security-severity": *"?(null|undefined)"?/"security-severity": "0"/g' "$f"
+            jq '.runs[].results |= map(select((.suppressions // []) == []))' "$f" > "$f.tmp"
+            mv "$f.tmp" "$f"
           done
 
       - name: Upload dependency findings
