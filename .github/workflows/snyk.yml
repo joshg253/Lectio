@@ -1,0 +1,75 @@
+name: Snyk
+
+# Findings land in the Security tab (code scanning). Informational: nothing here gates a merge.
+# Not run on every PR because Snyk plans cap the number of tests per month.
+on:
+  push:
+    branches: [main]
+  # Only so that a change to this workflow can be tried before it merges.
+  pull_request:
+    paths: [.github/workflows/snyk.yml]
+  schedule:
+    - cron: '17 14 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: Snyk scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - uses: snyk/actions/setup@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
+
+      # Snyk reads uv.lock only on Enterprise plans, so scan an export of it. Its pip resolver inspects installed packages.
+      - name: Export and install runtime dependencies
+        run: |
+          uv sync --frozen --no-dev
+          uv pip install pip setuptools
+          uv export --frozen --no-dev --no-emit-project --no-hashes -o requirements.txt
+
+      # Exit code 1 means findings, which are reported through SARIF; anything higher is a broken scan.
+      - name: Scan dependencies
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        run: |
+          snyk test --file=requirements.txt --package-manager=pip --command="$PWD/.venv/bin/python" \
+            --sarif-file-output=snyk-deps.sarif || [ $? -eq 1 ]
+          # Snyk can emit a non-numeric severity, which code scanning rejects.
+          sed -i -E 's/"security-severity": *"?(null|undefined)"?/"security-severity": "0"/g' snyk-deps.sarif
+
+      # Needs Snyk Code enabled in the Snyk organization settings.
+      - name: Scan code
+        if: ${{ !cancelled() }}
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        run: snyk code test --sarif-file-output=snyk-code.sarif || [ $? -eq 1 ]
+
+      - name: Upload dependency findings
+        if: ${{ !cancelled() && hashFiles('snyk-deps.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: snyk-deps.sarif
+          category: snyk-deps
+
+      - name: Upload code findings
+        if: ${{ !cancelled() && hashFiles('snyk-code.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: snyk-code.sarif
+          category: snyk-code

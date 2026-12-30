@@ -21,6 +21,8 @@ Day-to-day commands (`make test`, `make rebuild`, the lint hook) are in the READ
   with `make audit`; CI runs the same scan. It's a uv preview feature, so it's separate from `make test` and the CI step is informational
   (non-blocking). An advisory with no patched release is skipped with `--ignore-until-fixed` in both places; remove the flag once the fix
   is locked.
+- **Snyk** — [`.github/workflows/snyk.yml`](../.github/workflows/snyk.yml) scans dependencies and code on pushes to `main` and weekly, and
+  reports to the Security tab. It needs the `SNYK_TOKEN` repo secret and doesn't gate merges.
 - **CodeQL, locally** — `make codeql-install` fetches the CodeQL CLI (pinned to CI's version) into gitignored `.tools/`. Don't run it
   while iterating: `make codeql-db && make codeql-fast` (~10 min; our custom queries plus the stock stack-trace rule) once, just before
   pushing a change that touches redirects or error handling. CI runs the full suite on every PR, so the full local `make codeql` (~30 min)
