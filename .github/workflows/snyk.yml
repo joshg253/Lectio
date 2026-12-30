@@ -23,6 +23,8 @@ concurrency:
 jobs:
   scan:
     name: Snyk scan
+    # Pull requests from forks get neither the token nor permission to upload.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -50,8 +52,6 @@ jobs:
         run: |
           snyk test --file=requirements.txt --package-manager=pip --command="$PWD/.venv/bin/python" \
             --sarif-file-output=snyk-deps.sarif || [ $? -eq 1 ]
-          # Snyk can emit a non-numeric severity, which code scanning rejects.
-          sed -i -E 's/"security-severity": *"?(null|undefined)"?/"security-severity": "0"/g' snyk-deps.sarif
 
       # Needs Snyk Code enabled in the Snyk organization settings.
       - name: Scan code
@@ -59,6 +59,15 @@ jobs:
         env:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
         run: snyk code test --sarif-file-output=snyk-code.sarif || [ $? -eq 1 ]
+
+      # Snyk can emit a non-numeric severity, which code scanning rejects.
+      - name: Normalize severities
+        if: ${{ !cancelled() }}
+        run: |
+          shopt -s nullglob
+          for f in snyk-*.sarif; do
+            sed -i -E 's/"security-severity": *"?(null|undefined)"?/"security-severity": "0"/g' "$f"
+          done
 
       - name: Upload dependency findings
         if: ${{ !cancelled() && hashFiles('snyk-deps.sarif') != '' }}

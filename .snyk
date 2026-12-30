@@ -1,0 +1,7 @@
+version: v1.25.0
+ignore:
+  SNYK-PYTHON-PILLOW-23049969:
+    - '*':
+        reason: GHSA-rr9w-vmjp-9cg9 is an ImageMath crash with no patched release, and nothing here calls ImageMath.
+        expires: 2027-06-30T00:00:00.000Z
+patch: {}
