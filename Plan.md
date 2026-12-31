@@ -45,6 +45,17 @@ order; build 1 first, then 6 and 4:
 `static/themes/light.css` and `dark.css` define about 35 variables each. Audit which are legitimate (vendor code, one-off gradients),
 tokenize the rest, then check contrast per page in both themes. Retint tier; do it incrementally, per area.
 
+### Save a PDF URL as a readable article (2026-12-31)
+
+Saving a link to a PDF should give a readable article in Saved, with the original kept as an attachment. The save path has no PDF handling.
+
+1. Detect a PDF on save, capped at the attachment size limit.
+2. Extract the text into article HTML. Needs a new dependency, `pypdf` (pure Python; not yet approved).
+3. Always keep the original as an attachment, whatever the feed's attachment-extension settings.
+4. Title from the filename or first lines; embedded PDF titles are unreliable.
+
+Text only: images, tables and multi-column layouts stay in the original. A scanned PDF is saved as link and attachment, no OCR.
+
 ## Tier 4 — needs a plan or a decision
 
 ### Combine cross-feed duplicates instead of marking one read
