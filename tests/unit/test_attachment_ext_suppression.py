@@ -10,12 +10,13 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from services.feed_url_change import FEED_URL_TABLES
+
 ROOT = Path(__file__).resolve().parents[2]
 MAIN = (ROOT / "main.py").read_text()
 APP_JS = (ROOT / "static" / "js" / "app.js").read_text()
-# change_feed_url_route (and its _feed_url_tables list) moved to routes/feeds.py
-# in Stage 8D of the main.py route-by-URL-prefix split; feed_attachment_candidates_route/
-# suppress_feed_attachment_candidate_route moved there too in Stage 8E.
+# feed_attachment_candidates_route/suppress_feed_attachment_candidate_route moved to
+# routes/feeds.py in Stage 8E of the main.py route-by-URL-prefix split.
 ROUTES_FEEDS = (ROOT / "routes" / "feeds.py").read_text()
 
 
@@ -61,7 +62,5 @@ def test_ui_offers_dismiss_and_restore():
 def test_dismissals_follow_a_feed_url_rewrite():
     """A feed whose URL is rewritten keeps its rows in every other per-feed table; leaving the suppression
     tables out meant every chip the user had waved off silently came back."""
-    table_list = ROUTES_FEEDS[ROUTES_FEEDS.index("_feed_url_tables = [") :]
-    table_list = table_list[: table_list.index("]")]
-    assert '"suppressed_feed_attachment_exts"' in table_list
-    assert '"suppressed_feed_tags"' in table_list, "the table this one mirrors had the same gap"
+    assert "suppressed_feed_attachment_exts" in FEED_URL_TABLES
+    assert "suppressed_feed_tags" in FEED_URL_TABLES, "the table this one mirrors had the same gap"

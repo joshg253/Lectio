@@ -27,6 +27,8 @@ Day-to-day commands (`make test`, `make rebuild`, the lint hook) are in the READ
   while iterating: `make codeql-db && make codeql-fast` (~10 min; our custom queries plus the stock stack-trace rule) once, just before
   pushing a change that touches redirects or error handling. CI runs the full suite on every PR, so the full local `make codeql` (~30 min)
   is only for changes to `.github/codeql/`.
+- **Change URL leftovers** — `scripts/repair_feed_url_leftovers.py` restores edits, marks and captures that URL changes before 2026-12-30
+  left under the old address. Dry run by default; restart after `--apply`.
 - **Backups** — `scripts/backup_databases.py` takes a consistent `VACUUM INTO` snapshot of every database; `scripts/ship_backups_to_b2.py`
   ships it to a Backblaze B2 bucket via `rclone move` and clears it locally on success. `deploy/systemd/` has the daily timer and install
   steps; see its README.

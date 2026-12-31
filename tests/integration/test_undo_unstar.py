@@ -11,7 +11,6 @@ mark-read/unread, there was no undo token for a star toggle.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 import pytest
 from _tenancy_helpers import configure_test_tenancy
@@ -21,21 +20,17 @@ from fastapi.testclient import TestClient
 import main
 import routes.entries
 from services import tenancy
+from services.feed_url_change import FEED_URL_TABLES
 
 FEED = "https://example.test/feed"
 SAVED = main.saved_articles_service.SAVED_FEED_URL
-# change_feed_url_route (and its _feed_url_tables list) moved to routes/feeds.py
-# in Stage 8D of the main.py route-by-URL-prefix split.
-_ROUTES_FEEDS_SRC = (Path(__file__).resolve().parents[2] / "routes" / "feeds.py").read_text()
 
 
 def test_table_is_migrated_on_change_feed_url():
     """A short-lived undo token in flight during a Change-URL must survive it
     — entry_unread_batch (the mark-unread equivalent) is already in this
     list for the same reason."""
-    body = _ROUTES_FEEDS_SRC[_ROUTES_FEEDS_SRC.index("_feed_url_tables = [") :]
-    body = body[: body.index("]")]
-    assert '"entry_unstar_batch"' in body
+    assert "entry_unstar_batch" in FEED_URL_TABLES
 
 
 @pytest.fixture

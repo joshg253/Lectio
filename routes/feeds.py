@@ -291,7 +291,6 @@ from main import (
     _site_name_from_subtitle,
     _spawn_feed_enhancement,
     add_feed_to_folder,
-    archive_conn,
     assume_https_if_schemeless,
     auto_read_parent_cap,
     build_read_filter_query,
@@ -310,6 +309,7 @@ from main import (
     feed_refresh_service,
     feed_title_map_cache,
     feed_title_map_cache_lock,
+    finish_feed_url_change,
     flag_browser_ua_feed,
     flag_flaresolverr_feed,
     flag_proxy_feed,
@@ -323,7 +323,6 @@ from main import (
     get_favicon_url,
     get_feed_properties,
     get_feed_title_map,
-    get_feeds_needing_replacement,
     get_folder_feed_urls,
     get_folder_properties,
     get_meta_connection,
@@ -337,7 +336,6 @@ from main import (
     get_unread_counts_by_feed,
     get_view_feed_urls,
     invalidate_meta_structure_cache,
-    invalidate_problematic_feeds_cache,
     invalidate_unread_counts_cache,
     is_async_action_request,
     lead_image_service,
@@ -353,6 +351,7 @@ from main import (
     purge_orphaned_feed,
     reddit_service,
     restar_curated_entries,
+    resume_feed_url_changes,
     saved_articles_service,
     scan_feed_attachment_extensions,
     scraper_service,
@@ -377,11 +376,15 @@ from main import (
     url_guard,
     youtube_hide_shorts_global,
 )
+from services import feed_url_change
 from services.errors import public_error
 from services.feed_refresh import FeedRefreshService
 from services.redirects import local_url
 
 router = APIRouter()
+
+# How long Change URL and Combine wait for a fetch or delivery already working on the feed.
+_HOLD_TIMEOUT_SECONDS = 30.0
 
 
 @router.post("/api/folders")
@@ -1623,7 +1626,7 @@ def reparse_feed_route(feed_url: str = Form(...)):
     those old entries, so reader re-stores them with embeds intact. Read/star
     state is preserved (reader keys on entry id, not content)."""
     try:
-        with get_reader() as reader:
+        with feed_refresh_service.delivering([feed_url]), get_reader() as reader:
             # set_feed_stale is reader's supported "ignore HTTP caching on next
             # update" flag (used by its own --new=False path); private attr but
             # stable across reader 3.x.
@@ -1758,7 +1761,23 @@ def toggle_feed_updates(feed_url: str = Form(...), enabled: str = Form(...)):
 
 @router.post("/feeds/change-url")
 def change_feed_url_route(old_url: str = Form(...), new_url: str = Form(...), force: int = Form(0)):
-    """Change the URL of a feed, migrating all associated data.
+    """Change the URL of a feed, migrating all associated data, with refresh and delivery passes held off it while its state moves."""
+    target = _resolve_change_target(old_url, new_url, force)
+    if isinstance(target, JSONResponse):
+        return target
+    # An earlier change that stopped half way has to finish first, or this one could move only part of the feed's state.
+    if any({old_url, target} & set(pair) for pair in resume_feed_url_changes(timeout=_HOLD_TIMEOUT_SECONDS)):
+        return JSONResponse(
+            {"ok": False, "error": "An earlier URL change for this feed has not finished yet. Try again in a moment."}, status_code=409
+        )
+    with feed_refresh_service.hold_feeds([old_url, target], timeout=_HOLD_TIMEOUT_SECONDS) as held:
+        if not held:
+            return JSONResponse({"ok": False, "error": "This feed is being refreshed right now. Try again in a moment."}, status_code=409)
+        return _change_feed_url(old_url, target)
+
+
+def _resolve_change_target(old_url: str, new_url: str, force: int) -> str | JSONResponse:
+    """The URL to change to, or the response refusing it.
 
     Unless ``force`` is set, the new URL is validated like Add Feed: it's
     probed, and if it's a real feed (or a page that advertises exactly the
@@ -1827,9 +1846,19 @@ def change_feed_url_route(old_url: str = Form(...), new_url: str = Form(...), fo
                     status_code=409,
                 )
 
+    return new_url
+
+
+def _change_feed_url(old_url: str, new_url: str):
+    """Rename the feed in reader and move its state. The caller holds both URLs."""
+    changed = recorded = False
     try:
+        with get_meta_connection() as conn:
+            feed_url_change.record(conn, old_url, new_url)
+        recorded = True
         with get_reader() as reader:
             reader.change_feed_url(old_url, new_url)
+        changed = True
     except FeedNotFoundError:
         # The submitted "current" URL isn't in reader — almost always a stale
         # page whose feed was redirected out from under it (a FeedBurner-style
@@ -1854,120 +1883,16 @@ def change_feed_url_route(old_url: str = Form(...), new_url: str = Form(...), fo
         )
     except Exception as exc:
         return JSONResponse({"ok": False, "error": public_error(exc, "Changing the feed URL")}, status_code=500)
-
-    # Migrate all meta DB tables that reference the old feed_url.
-    _feed_url_tables = [
-        "folder_feeds",
-        "saved_entries",
-        "entry_read_state",
-        "entry_unread_batch",
-        "entry_unstar_batch",
-        "read_history",
-        "feed_failure_state",
-        "entry_lead_images",
-        "entry_feed_tags",
-        "feed_lead_image_strategy",
-        "disabled_feeds",
-        "feed_display_prefs",
-        "feed_strategy_cache",
-        # Dismissed suggestion chips are per feed, so they have to follow the feed when its URL is
-        # rewritten — otherwise the dismissals orphan and every chip the user waved off comes back.
-        "suppressed_feed_tags",
-        "suppressed_feed_attachment_exts",
-        "rule_run_log_entries",
-        "email_batch_queue",
-        "automation_dispatched",  # "already sent" claims: without them a just-arrived entry can be sent again
-    ]
-    # A row already sitting under the new URL is a leftover, so the live feed's row replaces it. Elsewhere a conflicting row
-    # stays behind rather than aborting the move of every other row.
-    _replace_on_conflict = {"email_batch_queue", "automation_dispatched"}
-    _was_needs_replacement = old_url in get_feeds_needing_replacement()
-    with get_meta_connection() as conn:
-        # Disabled by the system (410 Gone, ...) rather than paused by the user: the reason belonged to the old URL.
-        _was_system_disabled = (
-            conn.execute("SELECT 1 FROM disabled_feeds WHERE feed_url = ? AND reason != ''", (old_url,)).fetchone() is not None
-        )
-        for table in _feed_url_tables:
-            on_conflict = "REPLACE" if table in _replace_on_conflict else "IGNORE"
+    finally:
+        if recorded and not changed:
             try:
-                conn.execute(f"UPDATE OR {on_conflict} {table} SET feed_url = ? WHERE feed_url = ?", (new_url, old_url))
-            except Exception:
-                LOGGER.warning("[change-url] could not migrate %s", table, exc_info=True)
-        # highlight_keywords uses scope/scope_id rather than feed_url
-        try:
-            conn.execute(
-                "UPDATE OR IGNORE highlight_keywords SET scope_id = ? WHERE scope = 'feed' AND scope_id = ?",
-                (new_url, old_url),
-            )
-        except Exception:
-            LOGGER.warning("[change-url] could not migrate highlight_keywords", exc_info=True)
+                with get_meta_connection() as conn:
+                    feed_url_change.discard(conn, old_url)
+            except sqlite3.Error:
+                LOGGER.warning("[change-url] could not drop the pending change; startup will", exc_info=True)
 
-    # Migrate starred archive DB tables.
-    try:
-        with archive_conn() as arch_conn:
-            # A capture already under the new URL is never overwritten: the live one stays behind, together with its asset links. An
-            # asset link under the new URL for a capture that does move has no capture of its own, so it is replaced.
-            for sql, params in (
-                ("UPDATE OR IGNORE archived_entry SET feed_url = ? WHERE feed_url = ?", (new_url, old_url)),
-                (
-                    "UPDATE OR REPLACE archived_asset_link SET feed_url = ? WHERE feed_url = ?"
-                    " AND entry_id NOT IN (SELECT entry_id FROM archived_entry WHERE feed_url = ?)",
-                    (new_url, old_url, old_url),
-                ),
-            ):
-                try:
-                    arch_conn.execute(sql, params)
-                except Exception:
-                    LOGGER.warning("[change-url] could not migrate offline captures", exc_info=True)
-    except Exception:
-        LOGGER.warning("[change-url] could not open the offline archive", exc_info=True)
-
-    # Migrate lead-image in-memory caches: re-key (old_url, entry_id) → (new_url, entry_id).
-    lead_image_service.rename_feed_url_in_cache(old_url, new_url)
-
-    # Clear any backoff/failure state the old URL accumulated so the new URL
-    # gets fetched immediately rather than waiting for the next scheduled retry.
-    with get_meta_connection() as conn:
-        conn.execute("DELETE FROM feed_failure_state WHERE feed_url = ?", (new_url,))
-        # A URL change on a needs-replacement feed IS the replacement: clear the
-        # dead-triage flag (migrated to new_url above) so it leaves the worklist.
-        conn.execute("DELETE FROM feeds_needing_replacement WHERE feed_url IN (?, ?)", (old_url, new_url))
-    if _was_needs_replacement or _was_system_disabled:
-        # It was disabled while dead (by triage or by the system); the working replacement should fetch again.
-        enable_feed(new_url)
-
-    # A feed that moved to a new HOST moved the site with it. Seed the same
-    # alias rule Edit Website seeds, so the old domain keeps resolving: the
-    # entry-link rebase, the dupe scan, the favicon, re-fetch AND the Website
-    # shown in Feed Properties all read through feed_url_rewrites, so one rule
-    # fixes all of them. Doing it by hand afterwards is easy to forget, and the
-    # symptom (Website still naming a dead domain) does not look like something
-    # the URL change caused.
-    alias: dict | None = None
+    not_moved, alias = finish_feed_url_change(old_url, new_url)
     _old_host = _normalize_alias_host(urlparse(old_url).netloc)
-    _new_host = _normalize_alias_host(urlparse(new_url).netloc)
-    if _old_host and _new_host and _old_host != _new_host:
-        try:
-            with get_meta_connection() as conn:
-                already = conn.execute(
-                    "SELECT 1 FROM feed_url_rewrites WHERE feed_url = ? AND from_host = ?",
-                    (new_url, _old_host),
-                ).fetchone()
-                if already is None:
-                    conn.execute(
-                        "INSERT OR REPLACE INTO feed_url_rewrites (feed_url, from_host, to_host) VALUES (?, ?, ?)",
-                        (new_url, _old_host, _new_host),
-                    )
-            if already is None:
-                stats = migrate_feed_host_rewrite(new_url, {_old_host: _new_host})
-                alias = {"from_host": _old_host, "to_host": _new_host, "migrated": int(stats.get("migrated", 0) or 0)}
-        except Exception:  # noqa: BLE001 — the URL change itself already succeeded
-            LOGGER.warning("[change-url] alias seeding failed for %s", new_url, exc_info=True)
-
-    invalidate_meta_structure_cache()
-    invalidate_problematic_feeds_cache()
-    invalidate_unread_counts_cache()
-    _bump_unread_counts_generation()
 
     # Bound to the requesting tenant: a bare Thread does not inherit
     # contextvars, so this refresh ran as the DEFAULT user and fetched into the
@@ -2002,6 +1927,15 @@ def change_feed_url_route(old_url: str = Form(...), new_url: str = Form(...), fo
             "folder_id": folder_id,
             "old_host": _old_host,
             "alias": alias,
+            **(
+                {
+                    "warning": "The URL changed, but some of the feed's data did not move yet ("
+                    + ", ".join(not_moved)
+                    + "). Lectio keeps retrying."
+                }
+                if not_moved
+                else {}
+            ),
         }
     )
 
@@ -2462,6 +2396,14 @@ def combine_feeds_route(
         return JSONResponse({"ok": False, "message": "Pick a survivor and at least one other feed."}, status_code=400)
     do_unread = move_unread in ("1", "true", "on", "yes")
 
+    with feed_refresh_service.hold_feeds([survivor_url, *sources], timeout=_HOLD_TIMEOUT_SECONDS) as held:
+        if not held:
+            return JSONResponse({"ok": False, "message": "One of these feeds is being refreshed. Try again in a moment."}, status_code=409)
+        return _combine_feeds(survivor_url, sources, do_unread)
+
+
+def _combine_feeds(survivor_url: str, sources: list[str], do_unread: bool):
+    """The body of :func:`combine_feeds_route`, run while its feeds are held."""
     rescued = 0
     try:
         with get_reader() as reader:

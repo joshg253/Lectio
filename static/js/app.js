@@ -7590,6 +7590,7 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
           ({ resp, json } = await submitChangeUrl(true, json.resolved_url));
         }
         if (!json.ok) throw new Error(json.error || 'Change failed');
+        if (json.warning) alert(json.warning);
         feedPropChangeUrlStatus.textContent = '';
         if (feedPropChangeUrlWrap) feedPropChangeUrlWrap.hidden = true;
         if (feedPropChangeUrlBtn) feedPropChangeUrlBtn.hidden = false;

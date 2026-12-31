@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import contextlib
 import logging
 import sqlite3
 import threading
 import time
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Generator, Iterable
 from datetime import datetime, timezone
 from typing import Any, cast
 from urllib.parse import urlparse
@@ -37,6 +38,7 @@ _DOMAIN_BACKOFF_MIN_FAILURES = 3
 # transport failures and would otherwise starve all 692 subscriptions. Per-feed
 # backoff already handles the dead ones; the domain guard is only useful for
 # small hosts where a burst to a down server is worth avoiding.
+_MOVED_MEMORY_SECONDS = 3600.0  # longer than any refresh batch takes to reach its rules pass
 _HIGH_FANOUT_DOMAIN_FEEDS = 8
 # A tight burst of hundreds of requests to one host gets throttled (YouTube RSS
 # returns spurious 404s to a ~700-feed burst even though each feed is fine
@@ -93,6 +95,13 @@ class FeedRefreshService:
         self._logger = logger
         self._in_flight: set[tuple[str, str]] = set()
         self._in_flight_lock = threading.Lock()
+        # Narrower than _in_flight, which covers a whole batch from the start: what a pass is fetching or delivering from right now, and
+        # what a Change URL or Combine is holding.
+        self._feed_state = threading.Condition()
+        self._fetching: set[tuple[str, str]] = set()
+        self._delivering: Counter[tuple[str, str]] = Counter()
+        self._held: set[tuple[str, str]] = set()
+        self._moved: dict[tuple[str, str], tuple[str, float]] = {}  # (user, old URL) -> (new URL, when)
         self._refresh_debug_enabled = refresh_debug_enabled
         self._failed_feed_backoff_base_seconds = failed_feed_backoff_base_seconds
         self._failed_feed_backoff_max_seconds = failed_feed_backoff_max_seconds
@@ -435,6 +444,97 @@ class FeedRefreshService:
         with self._in_flight_lock:
             self._in_flight.difference_update((user_id, u) for u in feed_urls)
 
+    @contextlib.contextmanager
+    def hold_feeds(self, feed_urls: Iterable[str], *, timeout: float) -> Generator[bool]:
+        """Keep refresh and delivery passes off *feed_urls* while their URL or ownership changes. Yields False, holding nothing, if
+        they are still busy after *timeout* seconds."""
+        user_id = _tenant_key()
+        keys = {(user_id, u) for u in feed_urls}
+        deadline = time.monotonic() + timeout
+
+        def _idle() -> bool:
+            return not keys & self._fetching and not any(self._delivering[k] for k in keys)
+
+        with self._feed_state:
+            held = self._feed_state.wait_for(lambda: not keys & self._held, timeout)
+            if held:
+                # Marked before waiting, so no new fetch or delivery can start while the running ones drain.
+                self._held |= keys
+                held = self._feed_state.wait_for(_idle, max(0.0, deadline - time.monotonic()))
+                if not held:
+                    self._held -= keys
+                    self._feed_state.notify_all()
+        try:
+            yield held
+        finally:
+            if held:
+                with self._feed_state:
+                    self._held -= keys
+                    self._feed_state.notify_all()
+
+    def moved(self, old_url: str, new_url: str) -> None:
+        """Remember a Change URL, so a pass that fetched the feed under its old address still delivers from it."""
+        user_id = _tenant_key()
+        with self._feed_state:
+            self._moved.pop((user_id, new_url), None)  # changing back must not leave a loop
+            self._moved[(user_id, old_url)] = (new_url, time.monotonic())
+
+    def _with_new_addresses(self, user_id: str, feed_urls: set[str]) -> set[str]:
+        result, todo = set(feed_urls), list(feed_urls)
+        while todo:
+            new_url, when = self._moved.get((user_id, todo.pop()), ("", 0.0))
+            if new_url and new_url not in result and time.monotonic() - when < _MOVED_MEMORY_SECONDS:
+                result.add(new_url)
+                todo.append(new_url)
+        return result
+
+    @contextlib.contextmanager
+    def delivering(self, feed_urls: Iterable[str]) -> Generator[set[str]]:
+        """Mark *feed_urls* as being read, written or sent from, waiting out a hold first. Yields them plus any address one of them
+        has moved to."""
+        user_id = _tenant_key()
+        requested = set(feed_urls)
+        current: set[str] = set()
+
+        def _free() -> bool:
+            current.clear()
+            current.update(self._with_new_addresses(user_id, requested))
+            return self._held.isdisjoint((user_id, u) for u in current)
+
+        with self._feed_state:
+            self._feed_state.wait_for(_free)
+            keys = [(user_id, u) for u in current]
+            self._delivering.update(keys)
+        try:
+            yield current
+        finally:
+            with self._feed_state:
+                self._delivering.subtract(keys)
+                self._delivering += Counter()  # drops the zero counts
+                self._feed_state.notify_all()
+
+    def _each_unheld(self, feed_urls: Iterable[str], held: list[str] | None = None) -> Generator[str]:
+        """Yield the feeds nobody is holding, each marked as being fetched until the next one is asked for. The rest go into *held*."""
+        user_id = _tenant_key()
+        for feed_url in feed_urls:
+            key = (user_id, feed_url)
+            with self._feed_state:
+                if key in self._held:
+                    if held is not None:
+                        held.append(feed_url)
+                    continue
+                self._fetching.add(key)
+            try:
+                yield feed_url
+            finally:
+                self._done_fetching([feed_url])
+
+    def _done_fetching(self, feed_urls: Iterable[str]) -> None:
+        user_id = _tenant_key()
+        with self._feed_state:
+            self._fetching.difference_update((user_id, u) for u in feed_urls)
+            self._feed_state.notify_all()
+
     def _clear_failures(self, feed_urls: list[str]) -> None:
         placeholders = ",".join("?" for _ in feed_urls)
         with self._get_meta_connection() as conn:
@@ -470,15 +570,23 @@ class FeedRefreshService:
                         self._logger.warning("[refresh] external sync failed", exc_info=True)
                 requested = [u for u in requested if u not in set(synced)]
         claimed = self._claim_feeds(requested)
+        held: list[str] = []
         try:
-            self._update_feeds(claimed, enhance=enhance, bypass_backoff=bypass_backoff, inline_followups=inline_followups)
+            self._update_feeds(claimed, enhance=enhance, bypass_backoff=bypass_backoff, inline_followups=inline_followups, held=held)
         finally:
+            self._done_fetching(claimed)  # an exception out of the loop leaves its last feed marked
             self._release_feeds(claimed)
-        claimed_set = set(claimed)
-        return [u for u in requested if u not in claimed_set]
+        fetched = set(claimed) - set(held)
+        return [u for u in requested if u not in fetched]
 
     def _update_feeds(
-        self, feed_urls: Iterable[str], *, enhance: bool = True, bypass_backoff: bool = False, inline_followups: bool = False
+        self,
+        feed_urls: Iterable[str],
+        *,
+        enhance: bool = True,
+        bypass_backoff: bool = False,
+        inline_followups: bool = False,
+        held: list[str] | None = None,
     ) -> None:
         """*bypass_backoff* skips the feed- and domain-level backoff checks and
         reader's own update_after, as reader's update_feed() does (scheduled=False).
@@ -541,7 +649,7 @@ class FeedRefreshService:
         # Read transaction committed; meta DB lock released before any HTTP fetches.
 
         with self._get_reader() as reader:
-            for idx, feed_url in enumerate(feed_url_list, start=1):
+            for idx, feed_url in enumerate(self._each_unheld(feed_url_list, held), start=1):
                 # Before the fetch, so a feed that hangs is the one named in
                 # the watchdog's log rather than its predecessor.
                 self._note_progress(f"feed {idx}/{len(feed_url_list)} {feed_url}")
@@ -571,6 +679,9 @@ class FeedRefreshService:
                 never_updated = False
                 try:
                     _feed_obj = reader.get_feed(feed_url, None)
+                    if _feed_obj is None:  # renamed or removed since this batch was listed: fetching it would record a failure
+                        skipped_count += 1
+                        continue
                     if _feed_obj and _feed_obj.update_after and not bypass_backoff:
                         reader_update_after = _feed_obj.update_after.timestamp()
                     never_updated = bool(_feed_obj) and _feed_obj.last_updated is None

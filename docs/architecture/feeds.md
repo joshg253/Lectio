@@ -40,14 +40,22 @@ Two refresh-time mechanisms prevent duplicate articles from accumulating in the 
 
 **Change URL resolves, but does not adopt across hosts.** The route probes the pasted URL and uses the feed it resolves to — right for a redirect, wrong for a page. A section page (`music.<site>/c/instruments`) advertises the network-wide feed in its HTML head, so the probe "succeeded" and the subscription silently became the whole network, plus an auto-seeded `feed_url_rewrites` host alias for it. Cross-host resolutions that came from HTML discovery (`direct` absent) now return `needs_confirm` carrying `resolved_url`; confirming re-posts *that* URL with force, because forcing the pasted page instead would subscribe reader to an HTML document. A direct feed URL that 301s to another host keeps resolving silently — that one really is the same feed.
 
-**Change URL moves per-feed state, best effort.** The reader, meta and archive databases are migrated one after another, not atomically; a
-table that fails is logged and the change still succeeds. In the sent claims (`automation_dispatched`) and the digest queue the moving row
-replaces one already under the new URL. In other meta tables, and for offline captures, a conflicting row stays on the old URL; a capture
-that stays keeps its asset links. Gaps are listed in `Plan.md`.
+**Change URL moves per-feed state, and finishes what it starts.** reader, the meta DB and the archive DB cannot share a transaction, so
+`services/feed_url_change.py` records the change in `pending_feed_url_changes` before reader is touched, and `finish_feed_url_change` drops
+the record once nothing is left over. The meta rows move in one transaction. An interrupted or partly failed change returns a `warning` and
+is retried by the scheduler, at startup and by the next Change URL; a further change to the same feed is refused until then. Every per-feed
+table is listed there (a test walks the schema), and a row already under the new URL is a leftover that the live feed's row replaces. Rules
+scoped to the feed follow it, alone or in a list. The old address's WebSub subscription is cancelled. Two things stay behind: keyword rules
+that would duplicate one already on the new URL, and offline captures that conflict with one there (each keeps its asset links).
+`declined_feeds` belongs to the old address.
 
-A host move re-creates entries whose id names the old host (`migrate_entry_to_new_host`). Each keeps its received time, sent claims and
-digest queue rows (with the new link), so automation does not treat it as a new arrival. This too is best effort: a locked database
-partway through can leave the new entry looking just arrived.
+Both URLs are held while a change runs, as are all of a Combine's feeds (`FeedRefreshService.hold_feeds`): refresh skips them and reports
+them skipped, and the rules pass and Reparse wait; a feed that stays busy for 30s answers 409. The new URL is probed before the hold. A rules
+pass that fetched the feed under its old address also covers the new one. Redlisten sync does not take part (see `Plan.md`).
+
+A host move re-creates entries whose id names the old host (`migrate_entry_to_new_host`). Each keeps its received time, sent claims, digest
+queue rows (with the new link) and the user's per-entry edits and marks, and deletion tombstones move to the new ids. The claims are copied
+before the new entry is created, so a database that stays locked partway through cannot get it sent twice.
 
 **A plain-text excerpt must decode entities, because whoever renders it escapes again.** `html_sanitize.plain_text_excerpt` backs the email preview and the digest. Tag-stripping alone left the body's own entities as literal text, so `html.escape` in the mail builder escaped the ampersands a second time and the recipient read ``&lt;chrono&gt;, his date &amp; time library``. Tags are stripped **before** entities are decoded, never after: the other order turns an escaped `&lt;script&gt;` into a real tag for the stripper to eat, losing text the reader is meant to see.
 
