@@ -14,24 +14,12 @@ Last reprioritized 2026-12-30. Within a tier, items are listed in the order to p
 
 ## Tier 1 — bugs worth doing first
 
-### Change URL leaves some per-feed data behind (2026-12-23)
-
-Found by reading, not reproduced. Not in `_feed_url_tables`: `entry_content_edits`, `entry_content_overrides`, `entry_title_overrides`,
-`entry_link_overrides`, `entry_date_overrides`, `archived_entries`, `deleted_entries`, `kept_feeds`, `browser_ua_feeds`, `proxy_feeds`,
-`tailscale_feeds`, `flaresolverr_feeds`. Also decide whether one-row-per-feed settings should replace a leftover row under the new URL
-(today the leftover wins).
-
-### Change URL migration is not atomic (2026-12-27)
-
-From review, not reproduced. The reader, meta and archive databases are migrated separately, so a crash or a locked DB can leave state on
-the old URL while the change reports success (failures are now logged). A retry cannot finish it: reader no longer has the old URL. A refresh
-or a delivery in flight during the change can also re-send an entry, or keep the claim of a failed send so it is not retried. A host move
-whose reader DB stays locked through every retry can likewise leave a re-created entry unclaimed and looking just arrived.
+Nothing open.
 
 ## Tier 2 — small, decided fixes
 
-**Combine takes no per-feed lock.** A refresh writing to a source between the migration and the delete loses those articles (PR #532
-review).
+**Redlisten sync takes no feed hold.** A Change URL or Combine during a sync can lose the posts that sync was adding (the next one fetches
+them again for the surviving feed).
 
 **No response size limit on most outbound fetches.** `url_guard.safe_get` reads the whole body, so a hostile server can exhaust memory.
 `httpx` 0.29.0 makes it worse (unbounded decompression, stacked `Content-Encoding`; Snyk reports two advisories, no release past 0.29.0 as

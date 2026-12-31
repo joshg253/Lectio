@@ -63,6 +63,7 @@ from main import (
     entry_effective_date,
     feed_display_title,
     feed_in_rule_scope,
+    feed_refresh_service,
     get_folder_feed_urls,
     get_highlight_keywords,
     get_manual_tags_for_entry,
@@ -1557,6 +1558,12 @@ def _run_mark_as_read_rules_for_feed(feed_url: str) -> None:
 
 
 def _run_automation_after_refresh(refreshed_feed_urls: set[str]) -> None:
+    """Run the rules pass with its feeds marked as being delivered from, so a Change URL or Combine cannot move them mid-send."""
+    with feed_refresh_service.delivering(refreshed_feed_urls) as feed_urls:
+        _apply_after_refresh_rules(feed_urls)
+
+
+def _apply_after_refresh_rules(refreshed_feed_urls: set[str]) -> None:
     """Run the after-refresh pass for refreshed feeds: hide-shorts, mark_as_read, dedup, tag-filter, then the email, webhook, Instapaper,
     save-article, Quire and YouTube playlist dispatchers (which run even when no mark-read/dedup/email/tag-filter rule exists)."""
     if not refreshed_feed_urls:

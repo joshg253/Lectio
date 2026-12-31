@@ -54,6 +54,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
 from services import entry_content, escalation_reprobe
+from services import feed_url_change
 from services import bluesky
 from services import flaresolverr as flaresolverr_service
 from services import page_fetch
@@ -2223,6 +2224,7 @@ async def lifespan(app: FastAPI):
         ensure_starred_archive_schema()
         ensure_reader_indexes()
         migrate_spaced_manual_tags()
+        resume_feed_url_changes()
 
     _for_each_background_user("per-user schema migration", _ensure_user_schema)
 
@@ -4797,6 +4799,16 @@ def ensure_meta_schema() -> None:
             )
             """
         )
+        # A Change URL that has renamed the feed in reader but not yet moved everything keyed on it (services/feed_url_change.py).
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pending_feed_url_changes (
+                old_url TEXT PRIMARY KEY,
+                new_url TEXT NOT NULL,
+                started_at TEXT NOT NULL
+            )
+            """
+        )
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS scraped_feeds (
@@ -6823,6 +6835,96 @@ def disable_feed(feed_url: str, reason: str = "", *, claim: bool = True) -> None
     except Exception:
         LOGGER.debug("disable_feed: reader.disable_feed_updates failed for %s", feed_url, exc_info=True)
     invalidate_meta_structure_cache()
+
+
+def drop_push_subscription(feed_url: str) -> None:
+    """Cancel the current user's WebSub subscription for an address a feed has left, off the caller's thread (it calls the hub)."""
+    if websub_service:
+        threading.Thread(
+            target=_run_in_user_context,
+            args=(tenancy.current_user_id(), websub_service.unsubscribe, feed_url, tenancy.current_user_id()),
+            daemon=True,
+            name="websub-drop",
+        ).start()
+
+
+def finish_feed_url_change(old_url: str, new_url: str) -> tuple[list[str], dict | None]:
+    """Move everything belonging to a feed reader has already renamed. The caller holds both URLs.
+
+    Returns (what did not move, the host alias applied). The pending record stays until nothing is left over."""
+    with get_meta_connection() as conn:
+        not_moved = feed_url_change.move(conn, archive_conn, enable_feed, old_url, new_url)
+    lead_image_service.rename_feed_url_in_cache(old_url, new_url)
+    feed_refresh_service.moved(old_url, new_url)
+    drop_push_subscription(old_url)
+
+    # A feed that moved to a new HOST moved the site with it. Seed the same alias rule Edit Website seeds, so the old domain keeps
+    # resolving (entry links, dupe scan, favicon, re-fetch, the Website in Feed Properties all read feed_url_rewrites), and re-create
+    # the entries under their new ids. Only once every row has moved: rows left on the old URL would miss the new ids.
+    alias: dict | None = None
+    old_host = _normalize_alias_host(urlparse(old_url).netloc)
+    new_host = _normalize_alias_host(urlparse(new_url).netloc)
+    if not not_moved and old_host and new_host and old_host != new_host:
+        try:
+            with get_meta_connection() as conn:
+                declared = conn.execute(
+                    "SELECT to_host FROM feed_url_rewrites WHERE feed_url = ? AND from_host = ?", (new_url, old_host)
+                ).fetchone()
+                if declared is None:
+                    conn.execute(
+                        "INSERT INTO feed_url_rewrites (feed_url, from_host, to_host) VALUES (?, ?, ?)", (new_url, old_host, new_host)
+                    )
+            # A rule the user declared for another host outranks ours.
+            if declared is None or declared[0] == new_host:
+                stats = migrate_feed_host_rewrite(new_url, {old_host: new_host})
+                migrated = int(stats.get("migrated", 0) or 0)
+                if declared is None or migrated:
+                    alias = {"from_host": old_host, "to_host": new_host, "migrated": migrated}
+                if stats.get("locked"):
+                    not_moved.append("articles on the new site")
+        except Exception:  # noqa: BLE001 — the URL change itself already succeeded
+            LOGGER.warning("[change-url] host migration failed for %s", new_url, exc_info=True)
+            not_moved.append("articles on the new site")
+
+    if not not_moved:
+        try:
+            with get_meta_connection() as conn:
+                feed_url_change.discard(conn, old_url)
+        except sqlite3.Error:
+            LOGGER.warning("[change-url] could not finish the change; will retry", exc_info=True)
+            not_moved.append("cleanup")
+    invalidate_meta_structure_cache()
+    invalidate_problematic_feeds_cache()
+    invalidate_unread_counts_cache()
+    _bump_unread_counts_generation()
+    return not_moved, alias
+
+
+def resume_feed_url_changes(timeout: float = 30.0) -> list[tuple[str, str]]:
+    """Finish the current user's interrupted Change URL migrations. Returns those still unfinished."""
+    with get_meta_connection() as conn:
+        rows = feed_url_change.pending(conn)
+    unfinished: list[tuple[str, str]] = []
+    for old_url, new_url in rows:
+        try:
+            with feed_refresh_service.hold_feeds([old_url, new_url], timeout=timeout) as held:
+                if not held:
+                    unfinished.append((old_url, new_url))
+                    continue
+                with get_meta_connection() as conn:
+                    if (old_url, new_url) not in feed_url_change.pending(conn):  # finished while this waited for the hold
+                        continue
+                with get_reader() as reader:
+                    renamed = reader.get_feed(old_url, None) is None and reader.get_feed(new_url, None) is not None
+                if not renamed:  # reader never made the change, or the feed has since been removed or re-added
+                    with get_meta_connection() as conn:
+                        feed_url_change.discard(conn, old_url)
+                elif finish_feed_url_change(old_url, new_url)[0]:
+                    unfinished.append((old_url, new_url))
+        except Exception:  # noqa: BLE001 — one feed's trouble must not stop the others, startup or the scheduler
+            LOGGER.warning("[change-url] could not resume the change to %s", new_url, exc_info=True)
+            unfinished.append((old_url, new_url))
+    return unfinished
 
 
 def enable_feed(feed_url: str) -> None:
@@ -20343,6 +20445,10 @@ def scheduler_watchdog_loop(stop_event: threading.Event) -> None:
 @busy_work("scheduled refresh")
 def _scheduled_refresh_tick() -> None:
     """One scheduled-refresh pass for the currently-bound tenancy user."""
+    try:
+        resume_feed_url_changes(timeout=1.0)
+    except Exception:  # noqa: BLE001 — never costs the user their refresh
+        LOGGER.warning("[change-url] retry failed", exc_info=True)
     global_minutes = _effective_auto_refresh_minutes()
     if global_minutes <= 0:
         return
@@ -24055,7 +24161,7 @@ def _prune_entries(
     return len(to_delete)
 
 
-def _hard_delete_entry(reader, feed_url: str, entry_id: str, entry) -> None:
+def _hard_delete_entry(reader, feed_url: str, entry_id: str, entry, *, tombstone: bool = True) -> None:
     """Tombstone and hard-delete one entry (shared by /entries/delete and
     /saved/deduplicate).
 
@@ -24063,13 +24169,14 @@ def _hard_delete_entry(reader, feed_url: str, entry_id: str, entry) -> None:
     through the storage-level delete (the same API reader's own entry_dedupe
     plugin uses). The tombstone keeps the next refresh from resurrecting the
     entry while it's still in the publisher's feed window — the refresh service
-    purges tombstoned entries after each update.
+    purges tombstoned entries after each update. A post that was only re-created under a new id gets none (``tombstone=False``).
     """
     with get_meta_connection() as conn:
-        conn.execute(
-            "INSERT OR REPLACE INTO deleted_entries (feed_url, entry_id, created_at) VALUES (?, ?, ?)",
-            (feed_url, entry_id, datetime.now().isoformat()),
-        )
+        if tombstone:
+            conn.execute(
+                "INSERT OR REPLACE INTO deleted_entries (feed_url, entry_id, created_at) VALUES (?, ?, ?)",
+                (feed_url, entry_id, datetime.now().isoformat()),
+            )
         conn.execute(
             "DELETE FROM saved_entries WHERE feed_url = ? AND entry_id = ?",
             (feed_url, entry_id),
@@ -24184,6 +24291,29 @@ def _swap_host_in_url(url: str, host_map: dict[str, str]) -> str:
     return urlunsplit((p.scheme, to, p.path, p.query, p.fragment)) if to else url
 
 
+# Per-entry rows that follow an entry to its host-rewritten id. Literal SQL per table.
+_ENTRY_REKEY_SQL = (
+    "UPDATE OR REPLACE entry_lead_images SET entry_id = ? WHERE feed_url = ? AND entry_id = ?",
+    "UPDATE OR REPLACE entry_feed_tags SET entry_id = ? WHERE feed_url = ? AND entry_id = ?",
+    "UPDATE OR REPLACE entry_content_edits SET entry_id = ? WHERE feed_url = ? AND entry_id = ?",
+    "UPDATE OR REPLACE entry_content_overrides SET entry_id = ? WHERE feed_url = ? AND entry_id = ?",
+    "UPDATE OR REPLACE entry_date_overrides SET entry_id = ? WHERE feed_url = ? AND entry_id = ?",
+    "UPDATE OR REPLACE entry_title_overrides SET entry_id = ? WHERE feed_url = ? AND entry_id = ?",
+    "UPDATE OR REPLACE entry_media_audio SET entry_id = ? WHERE feed_url = ? AND entry_id = ?",
+    "UPDATE OR REPLACE entry_media_video SET entry_id = ? WHERE feed_url = ? AND entry_id = ?",
+    "UPDATE OR REPLACE entry_read_state SET entry_id = ? WHERE feed_url = ? AND entry_id = ?",
+    "UPDATE OR REPLACE read_history SET entry_id = ? WHERE feed_url = ? AND entry_id = ?",
+    "UPDATE OR REPLACE entry_unread_batch SET entry_id = ? WHERE feed_url = ? AND entry_id = ?",
+    "UPDATE OR REPLACE entry_unstar_batch SET entry_id = ? WHERE feed_url = ? AND entry_id = ?",
+    "UPDATE OR REPLACE fever_entry_map SET entry_id = ? WHERE feed_url = ? AND entry_id = ?",
+    "UPDATE OR REPLACE miniflux_entry_map SET entry_id = ? WHERE feed_url = ? AND entry_id = ?",
+    "UPDATE OR REPLACE orphan_entry_tags SET entry_id = ? WHERE feed_url = ? AND entry_id = ?",
+    "UPDATE OR REPLACE page_topics_queue SET entry_id = ? WHERE feed_url = ? AND entry_id = ?",
+    "UPDATE OR REPLACE full_content_fetch_queue SET entry_id = ? WHERE feed_url = ? AND entry_id = ?",
+    "UPDATE OR REPLACE rule_run_log_entries SET entry_id = ? WHERE feed_url = ? AND entry_id = ?",
+)
+
+
 def migrate_entry_to_new_host(reader, conn, feed, old_id, new_id, new_link) -> str:
     """Recreate one entry under its host-rewritten id, carrying the star, the
     archived (done) row, manual tags, read state, received time, automation state and offline archive, then delete the
@@ -24194,6 +24324,13 @@ def migrate_entry_to_new_host(reader, conn, feed, old_id, new_id, new_link) -> s
     src = reader.get_entry((feed, old_id), None)
     if src is None:
         return "gone"
+    # The "already sent" claims are copied first: once the new entry exists, a locked DB must not leave it looking unsent.
+    conn.execute(
+        "INSERT OR IGNORE INTO automation_dispatched (rule_key, feed_url, entry_id, dispatched_at)"
+        " SELECT rule_key, feed_url, ?, dispatched_at FROM automation_dispatched WHERE feed_url = ? AND entry_id = ?",
+        (new_id, feed, old_id),
+    )
+    conn.commit()
     if reader.get_entry((feed, new_id), None) is None:
         ed: dict = {"feed_url": feed, "id": new_id, "link": new_link or new_id, "title": src.title or ""}
         # entry_effective_date, not raw src.published — see the identical fix
@@ -24221,6 +24358,15 @@ def migrate_entry_to_new_host(reader, conn, feed, old_id, new_id, new_link) -> s
         "UPDATE OR REPLACE email_batch_queue SET entry_id = ? WHERE feed_url = ? AND entry_id = ?",
     ):
         conn.execute(sql, (new_id, feed, old_id))
+    # Everything else kept per entry: the user's edits and marks, media, and the ids client APIs hand out.
+    for sql in _ENTRY_REKEY_SQL:
+        conn.execute(sql, (new_id, feed, old_id))
+    conn.execute("UPDATE OR REPLACE entry_link_overrides SET entry_id = ? WHERE feed_url = ? AND entry_id = ?", (new_id, feed, old_id))
+    # Keyed by rule scope, not feed URL.
+    conn.execute(
+        "UPDATE OR REPLACE youtube_playlist_added SET entry_id = ? WHERE entry_id = ? AND (scope != 'feed' OR scope_id = ?)",
+        (new_id, old_id, feed),
+    )
     # The digest mails the queued link as stored.
     conn.execute("UPDATE email_batch_queue SET link = ? WHERE feed_url = ? AND entry_id = ?", (new_link or new_id, feed, new_id))
     for t in reader.get_tags(src.resource_id):
@@ -24248,10 +24394,9 @@ def migrate_entry_to_new_host(reader, conn, feed, old_id, new_id, new_link) -> s
     conn.execute("DELETE FROM archived_entries WHERE feed_url = ? AND entry_id = ?", (feed, old_id))
     if src.read:
         reader.mark_entry_as_read((feed, new_id))
-    conn.execute("DELETE FROM entry_link_overrides WHERE feed_url = ? AND entry_id = ?", (feed, old_id))
     conn.commit()
     starred_archive_service.rekey_archive(feed, old_id, feed, new_id)
-    _hard_delete_entry(reader, feed, old_id, src)
+    _hard_delete_entry(reader, feed, old_id, src, tombstone=False)
     return "migrated"
 
 
@@ -24266,6 +24411,15 @@ def migrate_feed_host_rewrite(feed_url: str, host_map: dict[str, str]) -> dict:
     reader = get_reader()
     with get_meta_connection() as conn:
         conn.execute("PRAGMA busy_timeout = 20000")
+        # A deleted post has no entry to re-create: its tombstone follows the new id, or the feed brings the post back.
+        for (deleted_id,) in conn.execute("SELECT entry_id FROM deleted_entries WHERE feed_url = ?", (feed_url,)).fetchall():
+            new_id = _swap_host_in_url(deleted_id, host_map)
+            # An earlier host move can have left a tombstone on the old id of a post that now lives under the new one.
+            if new_id != deleted_id and reader.get_entry((feed_url, new_id), None) is None:
+                conn.execute(
+                    "UPDATE OR REPLACE deleted_entries SET entry_id = ? WHERE feed_url = ? AND entry_id = ?", (new_id, feed_url, deleted_id)
+                )
+        conn.commit()
         for e in list(reader.get_entries(feed=feed_url)):
             old_id = str(e.id)
             new_id = _swap_host_in_url(old_id, host_map)

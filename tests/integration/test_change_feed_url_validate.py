@@ -22,6 +22,7 @@ def configured(tmp_path):
     main.close_thread_db_pools()
     configure_test_tenancy(tmp_path)
     main.ensure_meta_schema()
+    main.ensure_starred_archive_schema()
     with main.get_reader() as reader:
         reader.add_feed(FEED, exist_ok=True)
     try:
