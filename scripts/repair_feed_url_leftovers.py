@@ -18,6 +18,7 @@ Restart the app after --apply: it caches some of these rows.
 from __future__ import annotations
 
 import argparse
+import os
 import sqlite3
 import sys
 from collections import Counter, defaultdict
@@ -127,7 +128,8 @@ def main_cli(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--apply", action="store_true", help="write the changes (default: dry run)")
     ap.add_argument("--include-deletions", action="store_true", help="also restore deletions made under the old URL")
-    ap.add_argument("--data-dir", type=Path, default=Path(__file__).resolve().parents[1] / "data")
+    default_dir = Path(os.environ.get("LECTIO_DATA_DIR") or Path(__file__).resolve().parents[1] / "data")
+    ap.add_argument("--data-dir", type=Path, default=default_dir, help="default: $LECTIO_DATA_DIR, else ./data")
     args = ap.parse_args(argv)
 
     for user_dir in sorted((args.data_dir / "users").glob("*")):

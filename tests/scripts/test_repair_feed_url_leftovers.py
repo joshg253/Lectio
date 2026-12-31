@@ -75,3 +75,10 @@ def test_apply_restores_only_what_is_missing(tmp_path):
     assert deletions == [OLD]
     repair_script.main_cli(["--data-dir", str(tmp_path), "--apply", "--include-deletions"])
     assert _rows(user)[1] == [NEW]
+
+
+def test_the_data_dir_defaults_to_the_configured_one(tmp_path, monkeypatch, capsys):
+    _data_dir(tmp_path)
+    monkeypatch.setenv("LECTIO_DATA_DIR", str(tmp_path))
+    repair_script.main_cli([])
+    assert "entry_title_overrides: 1" in capsys.readouterr().out

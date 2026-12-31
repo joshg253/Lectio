@@ -479,6 +479,17 @@ class FeedRefreshService:
             self._moved.pop((user_id, new_url), None)  # changing back must not leave a loop
             self._moved[(user_id, old_url)] = (new_url, time.monotonic())
 
+    def current_address(self, feed_url: str) -> str:
+        """Where a feed that recently changed URL is now; *feed_url* itself if it has not moved."""
+        user_id, seen = _tenant_key(), {feed_url}
+        with self._feed_state:
+            while True:
+                new_url, when = self._moved.get((user_id, feed_url), ("", 0.0))
+                if not new_url or new_url in seen or time.monotonic() - when >= _MOVED_MEMORY_SECONDS:
+                    return feed_url
+                seen.add(new_url)
+                feed_url = new_url
+
     def _with_new_addresses(self, user_id: str, feed_urls: set[str]) -> set[str]:
         result, todo = set(feed_urls), list(feed_urls)
         while todo:

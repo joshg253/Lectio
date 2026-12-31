@@ -139,13 +139,14 @@ def test_a_host_move_claims_the_new_entry_before_creating_it(meta, monkeypatch):
 
         def _add(entry):
             claims_at_creation.extend(
-                r[0] for r in meta.execute("SELECT entry_id FROM automation_dispatched WHERE entry_id = ?", (entry["id"],))
+                tuple(r)
+                for r in meta.execute("SELECT rule_key, feed_url, entry_id FROM automation_dispatched WHERE entry_id = ?", (entry["id"],))
             )
             real(entry)
 
         monkeypatch.setattr(reader, "add_entry", _add)
         main.migrate_entry_to_new_host(reader, meta, OLD, "https://old.test/p", "https://new.test/p", "https://new.test/p")
-    assert claims_at_creation == ["https://new.test/p"]
+    assert claims_at_creation == [("email:r1", OLD, "https://new.test/p")]
 
 
 def test_a_rules_pass_waiting_on_a_change_follows_the_feed_to_its_new_url(meta, monkeypatch):
@@ -160,3 +161,12 @@ def test_a_held_feed_is_reported_as_skipped(meta):
     service = main.feed_refresh_service
     with service.hold_feeds([OLD], timeout=1):
         assert _REAL_UPDATE_FEEDS(service, [OLD]) == [OLD]
+
+
+def test_reparse_of_a_moved_feed_uses_its_new_address(meta, monkeypatch):
+    assert routes.feeds.change_feed_url_route(old_url=OLD, new_url=NEW, force=1).status_code == 200
+    parsed = []
+    with main.get_reader() as reader:
+        monkeypatch.setattr(type(reader), "update_feed", lambda self, url: parsed.append(url))
+    assert routes.feeds.reparse_feed_route(feed_url=OLD).status_code == 200
+    assert parsed == [NEW]

@@ -1627,6 +1627,10 @@ def reparse_feed_route(feed_url: str = Form(...)):
     state is preserved (reader keys on entry id, not content)."""
     try:
         with feed_refresh_service.delivering([feed_url]), get_reader() as reader:
+            # A Change URL that finished while this waited moved the feed.
+            moved_to = feed_refresh_service.current_address(feed_url)
+            if moved_to != feed_url and reader.get_feed(feed_url, None) is None:
+                feed_url = moved_to
             # set_feed_stale is reader's supported "ignore HTTP caching on next
             # update" flag (used by its own --new=False path); private attr but
             # stable across reader 3.x.
@@ -1851,6 +1855,12 @@ def _resolve_change_target(old_url: str, new_url: str, force: int) -> str | JSON
 
 def _change_feed_url(old_url: str, new_url: str):
     """Rename the feed in reader and move its state. The caller holds both URLs."""
+    # Again under the hold: a request racing this one may have left a change unfinished since the check.
+    with get_meta_connection() as conn:
+        if any({old_url, new_url} & set(pair) for pair in feed_url_change.pending(conn)):
+            return JSONResponse(
+                {"ok": False, "error": "An earlier URL change for this feed has not finished yet. Try again in a moment."}, status_code=409
+            )
     changed = recorded = False
     try:
         with get_meta_connection() as conn:

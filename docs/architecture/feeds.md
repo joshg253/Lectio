@@ -53,7 +53,8 @@ Both URLs are held while a change runs, as are all of a Combine's feeds (`FeedRe
 them skipped, and the rules pass and Reparse wait; a feed that stays busy for 30s answers 409. The new URL is probed before the hold. A rules
 pass that fetched the feed under its old address also covers the new one. Redlisten sync does not take part (see `Plan.md`).
 
-A host move re-creates entries whose id names the old host (`migrate_entry_to_new_host`). Each keeps its received time, sent claims, digest
+A host move re-creates entries whose id names the old host (`migrate_entry_to_new_host`), once every row has moved, and leaves no
+tombstone for the old id. Each keeps its received time, sent claims, digest
 queue rows (with the new link) and the user's per-entry edits and marks, and deletion tombstones move to the new ids. The claims are copied
 before the new entry is created, so a database that stays locked partway through cannot get it sent twice.
 

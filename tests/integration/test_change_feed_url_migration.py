@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 
@@ -114,7 +115,7 @@ def test_an_unfinished_move_is_reported_and_finished_later(meta, monkeypatch):
     monkeypatch.setattr(feed_url_change, "_move_meta", locked)
     response = _change_url()
     assert response.status_code == 200
-    assert b'"warning"' in response.body
+    assert json.loads(response.body)["warning"]
     assert _urls(meta, "kept_feeds") == [OLD]
 
     monkeypatch.setattr(feed_url_change, "_move_meta", real)
@@ -240,3 +241,58 @@ def test_the_scheduler_retries_an_unfinished_change(meta, monkeypatch):
     monkeypatch.setattr(main, "_effective_auto_refresh_minutes", lambda: 0)
     main._scheduled_refresh_tick()
     assert _urls(meta, "kept_feeds") == [NEW]
+
+
+def test_a_later_host_pass_does_not_delete_the_moved_post(meta):
+    _add_post()
+    old_id, new_id = "https://old.test/p", "https://new.test/p"
+    _change_url()
+    assert old_id not in [r[0] for r in meta.execute("SELECT entry_id FROM deleted_entries")]
+    # A tombstone for the old id can survive from a host move made before this one.
+    with meta:
+        _insert(meta, "deleted_entries", NEW, old_id)
+    main.migrate_feed_host_rewrite(NEW, {"old.test": "new.test"})
+    main.feed_refresh_service.purge_tombstoned_entries([NEW])
+    assert _new_url_ids() == [new_id]
+
+
+def test_a_host_change_rekeys_tags_queues_and_playlist_records(meta):
+    _add_post()
+    old_id = "https://old.test/p"
+    tables = ("orphan_entry_tags", "page_topics_queue", "full_content_fetch_queue", "rule_run_log_entries", "youtube_playlist_added")
+    meta.execute("PRAGMA foreign_keys = OFF")
+    with meta:
+        for table in tables[:-1]:
+            _insert(meta, table, OLD, old_id)
+        meta.execute(
+            "INSERT INTO youtube_playlist_added (scope, scope_id, entry_id, video_id, added_at) VALUES ('feed', ?, ?, 'v', 'x')",
+            (OLD, old_id),
+        )
+    _change_url()
+    for table in tables:
+        assert [r[0] for r in meta.execute(f"SELECT entry_id FROM {table}")] == ["https://new.test/p"], table
+
+
+def test_a_corrected_link_keeps_its_own_address_across_a_host_change(meta):
+    _add_post()
+    with meta:
+        meta.execute(
+            "INSERT INTO entry_link_overrides (feed_url, entry_id, link) VALUES (?, 'https://old.test/p', 'https://else.test/x')", (OLD,)
+        )
+    _change_url()
+    assert meta.execute("SELECT link FROM entry_link_overrides").fetchone()[0] == "https://else.test/x"
+
+
+def test_entries_wait_until_every_row_has_moved(meta):
+    _add_post()
+    with meta:
+        meta.execute("DROP TABLE kept_feeds")
+    _change_url()
+    assert _new_url_ids() == ["https://old.test/p"]
+
+
+def test_an_unfinished_change_is_not_overwritten_by_a_racing_request(meta):
+    with meta:
+        feed_url_change.record(meta, OLD, NEW)
+    assert routes.feeds._change_feed_url(OLD, "https://third.test/feed.xml").status_code == 409
+    assert [tuple(r) for r in meta.execute("SELECT old_url, new_url FROM pending_feed_url_changes")] == [(OLD, NEW)]
