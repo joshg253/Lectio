@@ -231,6 +231,9 @@ filed into a related feed by auto-filing.
 
 ### Redlisten and Reddit feeds
 
+- A link post's thread link lives in its body, so a re-fetch or on-keep full-content fetch of the external page replaces it, and body rules
+  and search match its words. A pane and Read Mode link derived from the entry id would fix both.
+- Reddit Markdown still differs on lists with no blank line before them, `#word` at line start and `~~strikethrough~~`.
 - A profile feed whose check keeps failing is retried every sweep (about 730 requests a month, not 30), and the projection still counts 30.
   Back it off, or hint when the last error names a profile.
 - Users sharing one key (admin shared or env) each run their own sweep and back-off, so N users cost N times the requests. Keep pacing and

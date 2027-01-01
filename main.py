@@ -12907,12 +12907,7 @@ def _is_markdown_response(content_type: str, url: str) -> bool:
 
 def markdown_to_article_html(md_text: str, source_url: str) -> tuple[str, str]:
     """Convert Markdown to sanitized article HTML; title = first heading."""
-    import markdown as _markdown
-
-    html_out = _markdown.markdown(
-        md_text,
-        extensions=["fenced_code", "tables", "sane_lists"],
-    )
+    html_out = html_sanitize.render_markdown(md_text)
     title = source_url
     m = re.search(r"<h1[^>]*>(.*?)</h1>", html_out, re.IGNORECASE | re.DOTALL)
     if not m:

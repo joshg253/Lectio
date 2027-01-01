@@ -10,6 +10,11 @@ import html
 import re
 from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlparse
+from xml.etree import ElementTree
+
+from markdown.extensions import Extension
+from markdown.inlinepatterns import InlineProcessor
+from markdown.util import AtomicString
 
 from services import html_sanitize
 
@@ -100,7 +105,43 @@ def _clean_summary(raw: str) -> str:
         return ""
     if "&lt;" in raw and "<" not in raw:
         raw = html.unescape(raw)
-    return html_sanitize.sanitize_html(raw)
+    return html_sanitize.sanitize_html(html_sanitize.resolve_relative_urls(raw, "https://www.reddit.com"))
+
+
+# A URL typed without link syntax; one level of parentheses is part of it, trailing punctuation is not.
+_BARE_URL = r"""(https?://(?:\([^\s<>()]*\)|[^\s<>()])*(?:\([^\s<>()]*\)|[^\s<>().,;:!?"'\]*]))"""
+
+
+class _BareURL(InlineProcessor):
+    ANCESTOR_EXCLUDES = ("a",)
+
+    def handleMatch(self, m, data):
+        link = ElementTree.Element("a", href=m.group(1))
+        link.text = AtomicString(m.group(1))
+        return link, m.start(0), m.end(0)
+
+
+class _RedditMarkdown(Extension):
+    """Where Reddit's Markdown differs: no raw HTML (``<`` is ordinary text), and bare URLs are links."""
+
+    def extendMarkdown(self, md):
+        md.preprocessors.deregister("html_block")
+        md.inlinePatterns.deregister("html")
+        md.inlinePatterns.register(_BareURL(_BARE_URL, md), "bare_url", 115)  # after code and links, before emphasis
+
+
+def _markdown_summary(text: str) -> str:
+    """The body from the Markdown source, for listings without ``selftext_html`` (Redlisten). The text is not entity-escaped."""
+    if not text:
+        return ""
+    text = re.sub(r"(?m)^>!", r"\\>!", text)  # a spoiler, not a quote
+    rendered = html_sanitize.render_markdown(text, _RedditMarkdown())
+    return html_sanitize.sanitize_html(html_sanitize.resolve_relative_urls(rendered, "https://www.reddit.com"))
+
+
+def thread_link(permalink: str) -> str:
+    """A link to the Reddit thread, for link posts, whose title goes to the external URL."""
+    return f'<p><a href="{html.escape(permalink)}">Comments on Reddit</a></p>'
 
 
 def post_to_entry(post: dict, feed_url: str) -> dict:
@@ -114,11 +155,14 @@ def post_to_entry(post: dict, feed_url: str) -> dict:
     published = datetime.fromtimestamp(published_ts, timezone.utc) if published_ts else None
     # Link posts: show the external URL as the main link; self-posts link to the thread.
     link = permalink if post.get("is_self", False) else url
+    summary = _clean_summary(post.get("selftext_html") or "") or _markdown_summary(post.get("selftext") or "")
+    if link != permalink:
+        summary += thread_link(permalink)
     return {
         "feed_url": feed_url,
         "id": permalink,
         "title": html.unescape(post.get("title", "") or ""),
         "link": link,
         "published": published,
-        "summary": _clean_summary(post.get("selftext_html") or ""),
+        "summary": summary,
     }

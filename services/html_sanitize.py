@@ -1027,6 +1027,13 @@ def _is_math_img(tag) -> bool:
     return any(str(c).startswith("valign-") or str(c) == "align-center" for c in cls)
 
 
+def render_markdown(text: str, *extensions) -> str:
+    """Markdown source to HTML, for every place a body arrives as Markdown. The result is unsanitized."""
+    import markdown
+
+    return markdown.markdown(text, extensions=["fenced_code", "tables", "sane_lists", *extensions])
+
+
 def sanitize_html(content: str) -> str:
     """Return ``content`` with only allowlisted tags/attributes (embeds kept).
 

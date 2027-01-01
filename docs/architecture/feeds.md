@@ -1315,7 +1315,9 @@ Feed, which skips discovery; a typed name reuses an existing feed's spelling cas
 through Redlisten", the last sweep's error, "Needs a Redlisten API key", or "Unsupported Reddit address" -- never Failing.
 `reddit.feed_target` decides what a stored URL follows (`/r/a`, `/r/a+b`, `/user/x/submitted`; search, top, threads and overviews are
 unsupported and skipped). `services/redlisten.py` fills feeds from api.redlisten.com's Reddit-compatible listings through
-`reddit.post_to_entry`, which unescapes and sanitizes the body like fetched feed HTML. Entry ids are the post permalink; the old RSS entries
+`reddit.post_to_entry`, which sanitizes the body like fetched feed HTML. Redlisten sends only the Markdown `selftext` (not entity-escaped),
+rendered with raw HTML off and bare URLs linked. A link post's body ends with a link to its thread, since its title goes elsewhere. Entry ids
+are the post permalink; the old RSS entries
 used `.../r/<sub>/t3_<id>`, so the two schemes never share an id (no overlap exists today, since the RSS history predates the sweep). The
 key resolves per-user → admin shared → `REDLISTEN_API_KEY` env (`get_redlisten_api_key`). Sources are the reader's enabled Reddit
 subscriptions, in a folder or not. The free plan is 1,000 requests a month and 50,000 results, so the scheduled sweep runs at most hourly,

@@ -396,3 +396,62 @@ def test_corrupt_stored_usage_is_ignored():
     assert svc.get_stats(conn, [], NOW)["requests_used"] is None
     svc._record_usage(conn, {"requests_used": 1}, NOW)
     assert svc.get_stats(conn, [], NOW)["requests_used"] == 1
+
+
+def test_self_post_with_only_markdown_gets_a_body():
+    """Redlisten leaves ``selftext_html`` empty and sends the Markdown source in ``selftext``."""
+    text = "First **bold** line.\n\n> quoted\n\n<script>alert(1)</script>\n\n[link](https://example.com/a)"
+    entry = svc.reddit_service.post_to_entry({**_post("tifu", "a"), "selftext": text, "selftext_html": ""}, "u")
+    body = entry["summary"]
+    assert "<strong>bold</strong>" in body
+    assert "<blockquote>" in body
+    assert 'href="https://example.com/a"' in body
+    assert "<script" not in body
+
+
+def test_self_post_without_text_has_no_body():
+    assert svc.reddit_service.post_to_entry({**_post("tifu", "b"), "selftext": ""}, "u")["summary"] == ""
+
+
+def test_link_post_body_links_to_the_thread():
+    """The title goes to the external URL, so the body is the only way to the Reddit post."""
+    post = {**_post("deals", "c"), "is_self": False, "url": "https://shop.example.com/item"}
+    entry = svc.reddit_service.post_to_entry(post, "u")
+    assert entry["link"] == "https://shop.example.com/item"
+    assert f'href="{entry["id"]}"' in entry["summary"]
+
+
+def test_self_post_gets_no_extra_thread_link():
+    assert svc.reddit_service.post_to_entry({**_post("tifu", "d"), "selftext": "hi"}, "u")["summary"] == "<p>hi</p>"
+
+
+def _body(selftext):
+    return svc.reddit_service.post_to_entry({**_post("cpp", "e"), "selftext": selftext}, "u")["summary"]
+
+
+def test_angle_brackets_in_text_are_not_read_as_html():
+    """Reddit Markdown has no raw HTML, and the text arrives unescaped."""
+    body = _body("#include <iostream>\n\nUse Vec<String> here.\n\n    if (a < b) {}\n\n<img src=x onerror=alert(1)>")
+    assert "&lt;iostream&gt;" in body
+    assert "Vec&lt;String&gt;" in body
+    assert "a &lt; b" in body
+    assert "<img" not in body
+
+
+def test_relative_links_point_at_reddit():
+    assert 'href="https://www.reddit.com/r/cpp/wiki"' in _body("[wiki](/r/cpp/wiki)")
+
+
+def test_script_link_is_dropped():
+    assert "javascript:" not in _body("[x](javascript:alert(1))")
+
+
+def test_bare_urls_become_links():
+    body = _body("See https://example.com/a_b_c(1). And [https://example.com/t](https://example.com/u) plus `https://example.com/code`")
+    assert 'href="https://example.com/a_b_c(1)"' in body
+    assert body.count("<a ") == 2
+    assert "<code>https://example.com/code</code>" in body
+
+
+def test_spoiler_is_not_turned_into_a_quote():
+    assert "<blockquote>" not in _body(">!the ending!<")
