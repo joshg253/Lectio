@@ -35,6 +35,9 @@ LOGGER = logging.getLogger("lectio.url_guard")
 # hop is re-validated, so this just bounds work / loops.
 DEFAULT_MAX_REDIRECTS = 5
 
+# Largest decompressed body the safe_get helpers read, so a hostile server cannot exhaust memory. Above the 25MB attachment limit.
+MAX_RESPONSE_BYTES = 32 * 1024 * 1024
+
 
 def _build_web_ssl_context() -> ssl.SSLContext:
     """TLS context for fetching arbitrary third-party web content.
@@ -78,6 +81,40 @@ def build_async_client(**kwargs) -> httpx.AsyncClient:
 
 class UnsafeURLError(Exception):
     """Raised when a fetch target (initial URL or a redirect hop) is unsafe."""
+
+
+class ResponseTooLargeError(httpx.RequestError):
+    """A response body over the size cap, or compressed in layers. An httpx error, so fetch callers treat it as a failed request."""
+
+
+def _refuse_stacked_encoding(resp: httpx.Response) -> None:
+    """Refuse more than one Content-Encoding layer: httpx decodes each chunk through all of them with no output limit."""
+    codings = [c.strip().lower() for c in resp.headers.get_list("content-encoding", split_commas=True)]
+    if len([c for c in codings if c and c != "identity"]) > 1:
+        raise ResponseTooLargeError("stacked Content-Encoding", request=resp.request)
+
+
+def _append_capped(buf: bytearray, chunk: bytes, max_bytes: int, resp: httpx.Response) -> None:
+    buf.extend(chunk)
+    if len(buf) > max_bytes:
+        raise ResponseTooLargeError(f"response over {max_bytes} bytes", request=resp.request)
+
+
+def _read_capped(resp: httpx.Response, max_bytes: int) -> None:
+    """``resp.read()`` with a size cap."""
+    _refuse_stacked_encoding(resp)
+    buf = bytearray()
+    for chunk in resp.iter_bytes():
+        _append_capped(buf, chunk, max_bytes, resp)
+    resp._content = bytes(buf)  # what read() sets; httpx has no public way to read with a limit and keep the Response usable
+
+
+async def _aread_capped(resp: httpx.Response, max_bytes: int) -> None:
+    _refuse_stacked_encoding(resp)
+    buf = bytearray()
+    async for chunk in resp.aiter_bytes():
+        _append_capped(buf, chunk, max_bytes, resp)
+    resp._content = bytes(buf)
 
 
 def _debug_bypass_enabled() -> bool:
@@ -187,6 +224,7 @@ def safe_get(
     *,
     headers: dict | None = None,
     max_redirects: int = DEFAULT_MAX_REDIRECTS,
+    max_bytes: int = MAX_RESPONSE_BYTES,
 ) -> httpx.Response:
     """SSRF-safe sync GET that validates the initial URL AND every redirect hop.
 
@@ -195,20 +233,19 @@ def safe_get(
     :func:`is_safe_outbound_url` before the request is made, closing the gap
     where httpx's automatic redirect following would bounce a public URL to an
     internal address after the pre-check passed. Raises :class:`UnsafeURLError`
-    for an unsafe hop or too many redirects.
+    for an unsafe hop or too many redirects, and :class:`ResponseTooLargeError` for a body over ``max_bytes``.
     """
     current = url
     for _ in range(max_redirects + 1):
         if not is_safe_outbound_url(current):
             raise UnsafeURLError(current)
-        resp = client.get(current, headers=headers)
-        if resp.is_redirect:
-            nxt = _redirect_target(resp)
-            if nxt is None:
-                return resp  # 3xx without Location — hand back as-is
-            current = nxt
-            continue
-        return resp
+        with client.stream("GET", current, headers=headers) as resp:
+            nxt = _redirect_target(resp) if resp.is_redirect else None
+            if nxt is not None:
+                current = nxt
+                continue
+            _read_capped(resp, max_bytes)  # includes a 3xx without Location, handed back as-is
+            return resp
     raise UnsafeURLError(f"too many redirects starting from {url!r}")
 
 
@@ -237,6 +274,7 @@ def safe_get_prefix(
                     return "", str(resp.url), resp.status_code
                 current = nxt
                 continue
+            _refuse_stacked_encoding(resp)
             buf = bytearray()
             for chunk in resp.iter_bytes():
                 buf.extend(chunk)
@@ -323,6 +361,7 @@ async def safe_get_async(
     *,
     headers: dict | None = None,
     max_redirects: int = DEFAULT_MAX_REDIRECTS,
+    max_bytes: int = MAX_RESPONSE_BYTES,
 ) -> httpx.Response:
     """Async counterpart of :func:`safe_get`. ``client`` MUST use
     ``follow_redirects=False``."""
@@ -330,12 +369,11 @@ async def safe_get_async(
     for _ in range(max_redirects + 1):
         if not is_safe_outbound_url(current):
             raise UnsafeURLError(current)
-        resp = await client.get(current, headers=headers)
-        if resp.is_redirect:
-            nxt = _redirect_target(resp)
-            if nxt is None:
-                return resp
-            current = nxt
-            continue
-        return resp
+        async with client.stream("GET", current, headers=headers) as resp:
+            nxt = _redirect_target(resp) if resp.is_redirect else None
+            if nxt is not None:
+                current = nxt
+                continue
+            await _aread_capped(resp, max_bytes)
+            return resp
     raise UnsafeURLError(f"too many redirects starting from {url!r}")

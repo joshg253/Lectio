@@ -333,6 +333,9 @@ feeds must be excluded from the global caches.
 - **Per-user API tokens** — each user has their own Fever/GReader API token.
 - **Authorization** — every per-user route scopes by `user_id`. This is the
   largest code surface, but the resolver localizes it to the storage seam.
+- **Response size cap** — `safe_get` / `safe_get_async` stop at 32MB of decompressed body (`url_guard.MAX_RESPONSE_BYTES`) and, with
+  `safe_get_prefix`, refuse stacked `Content-Encoding` (`ResponseTooLargeError`, an `httpx.RequestError`). Feed refresh goes through
+  `reader` and is not covered. The page ladder does not escalate on it, and `/api/img` answers 502.
 - **SSRF hardening** — `url_guard.safe_get` / `safe_get_async` follow redirects
   manually and re-validate every hop against private/loopback/link-local space.
   Now applied to all reachable user/feed-controlled fetches: `/api/img`, `/thumb`,

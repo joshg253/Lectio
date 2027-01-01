@@ -12131,7 +12131,13 @@ def _redlisten_manual_sync(feed_urls: list[str]) -> None:
         return
     with get_meta_connection() as conn, get_reader() as reader:
         redlisten_service.refresh_reddit_feeds(
-            conn, reader, key, only=feed_urls, force=True, on_new_entries=feed_refresh_service.after_external_sync
+            conn,
+            reader,
+            key,
+            only=feed_urls,
+            force=True,
+            on_new_entries=feed_refresh_service.after_external_sync,
+            writing=feed_refresh_service.writing,
         )
 
 
@@ -20515,7 +20521,11 @@ def _scheduled_refresh_tick() -> None:
                     try:
                         with get_reader() as _rdr:
                             redlisten_service.refresh_reddit_feeds(
-                                _sc, _rdr, _redlisten_key, on_new_entries=feed_refresh_service.after_external_sync
+                                _sc,
+                                _rdr,
+                                _redlisten_key,
+                                on_new_entries=feed_refresh_service.after_external_sync,
+                                writing=feed_refresh_service.writing,
                             )
                     except Exception:
                         LOGGER.exception("[redlisten] feed sync error in scheduler")
@@ -25105,8 +25115,8 @@ def _resolve_redirector_url(url: str) -> str:
     redirector staying alive. SSRF-guarded; returns the input on failure."""
     try:
         with url_guard.build_client(timeout=8.0, headers={"User-Agent": READABILITY_USER_AGENT}) as client:
-            resp = url_guard.safe_get(client, url, headers={"User-Agent": READABILITY_USER_AGENT})
-        final = str(resp.url)
+            # Only the address is wanted, so a large file behind the redirector is not downloaded.
+            _, final, _ = url_guard.safe_get_prefix(client, url, max_bytes=1, headers={"User-Agent": READABILITY_USER_AGENT})
         if final and not link_canonical.is_redirector_link(final):
             return final
     except Exception as exc:  # noqa: BLE001

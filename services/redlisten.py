@@ -17,10 +17,11 @@ import re
 import sqlite3
 import threading
 import time
+from contextlib import nullcontext
 from datetime import datetime, timezone
 
 import httpx
-from reader.exceptions import EntryExistsError
+from reader.exceptions import EntryExistsError, FeedNotFoundError
 
 from services import reddit as reddit_service
 
@@ -239,6 +240,8 @@ def _add_entries(reader, entries: list[dict], dead: set[tuple[str, str]]) -> int
             added += 1
         except EntryExistsError:
             pass
+        except FeedNotFoundError:  # unsubscribed or combined away during the fetch
+            break
     return added
 
 
@@ -268,13 +271,14 @@ def last_error(meta_conn) -> str:
 
 
 def refresh_reddit_feeds(
-    meta_conn, reader, api_key: str, now: float | None = None, *, only=None, force: bool = False, on_new_entries=None
+    meta_conn, reader, api_key: str, now: float | None = None, *, only=None, force: bool = False, on_new_entries=None, writing=nullcontext
 ) -> int:
     """Fetch new posts for Reddit subscriptions via Redlisten. Returns the number of entries added.
 
     The scheduled call is a no-op if the last sweep was under ``MIN_SWEEP_INTERVAL_SECONDS`` ago or a 429 back-off is running.
     ``force`` (a manual refresh or a new feed) skips the hourly and daily spacing but keeps the back-off and a short per-feed
-    cooldown; ``only`` limits it to those feed URLs.
+    cooldown; ``only`` limits it to those feed URLs. ``writing(url)`` is entered around each feed's inserts and yields the URL to store
+    them under, so a URL change waits for them and a finished one is followed.
     """
     now = time.time() if now is None else now
     _reset_pacing_if_key_changed(meta_conn, api_key)
@@ -298,9 +302,6 @@ def refresh_reddit_feeds(
             meta_conn.commit()
         else:
             _set(meta_conn, _LAST_SWEEP_KEY, str(now))
-    dead = _tombstones(meta_conn, feed_urls)
-    meta_conn.commit()
-
     by_sub: dict[str, list[str]] = {}
     by_user: dict[str, list[str]] = {}
     for url in feed_urls:
@@ -313,12 +314,15 @@ def refresh_reddit_feeds(
     fresh: dict[str, int] = {}
     usage: dict = {}
 
-    def add(url: str, entries: list[dict]) -> None:
+    def add(url: str, posts: list[dict]) -> None:
         nonlocal added
-        n = _add_entries(reader, entries, dead)
+        with writing(url) as target:
+            dead = _tombstones(meta_conn, [target])  # read here: a URL change moves the tombstones along
+            meta_conn.commit()
+            n = _add_entries(reader, [reddit_service.post_to_entry(p, target) for p in posts], dead)
         added += n
         if n:
-            fresh[url] = fresh.get(url, 0) + n
+            fresh[target] = fresh.get(target, 0) + n
 
     try:
         subs = sorted(by_sub)
@@ -333,9 +337,12 @@ def refresh_reddit_feeds(
                 error = str(exc)
                 continue
             before = added
+            routed: dict[str, list[dict]] = {}
             for post in posts:
                 for url in by_sub.get(_post_subreddit(post), ()):
-                    add(url, [reddit_service.post_to_entry(post, url)])
+                    routed.setdefault(url, []).append(post)
+            for url, matched in routed.items():
+                add(url, matched)
             if len(posts) >= PAGE_LIMIT and added - before >= len(posts):
                 LOGGER.warning(
                     "[redlisten] a full page of %d posts was all new for %s; older posts may have been missed", len(posts), batch
@@ -353,7 +360,7 @@ def refresh_reddit_feeds(
                 user_failed = True
                 continue
             for url in urls:
-                add(url, [reddit_service.post_to_entry(p, url) for p in posts])
+                add(url, posts)
         if by_user and user_due and not force and not user_failed:  # a failed profile check is retried next sweep, not tomorrow
             _set(meta_conn, _LAST_USER_SWEEP_KEY, str(now))
     except RedlistenRateLimited as exc:
@@ -369,7 +376,9 @@ def refresh_reddit_feeds(
     if on_new_entries is not None:
         for url in fresh:
             try:
-                on_new_entries(url)
+                with writing(url) as current:  # a URL change may have finished since the posts were stored
+                    pass
+                on_new_entries(current)
             except Exception:  # noqa: BLE001 — a failed follow-up must not fail the sweep
                 LOGGER.exception("[redlisten] new-entries hook failed for %s", url)
     LOGGER.info("[redlisten] sweep added %d entries at %s", added, datetime.now(timezone.utc).isoformat())

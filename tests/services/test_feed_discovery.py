@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
-from services.feed_discovery import _ct_is_feed, _parse_attrs, discover_feed_urls, probe_url, rewrite_known_site_url
+import httpx
+import pytest
+
+from services import url_guard
+from services.feed_discovery import _ct_is_feed, _get_with_escalation, _parse_attrs, discover_feed_urls, probe_url, rewrite_known_site_url
 
 
 class TestCtIsFeed:
@@ -711,3 +715,15 @@ class TestTinyviewRewrite:
     def test_bare_host_and_other_sites_untouched(self):
         for url in ("https://tinyview.com", "https://example.com/they-can-talk"):
             assert rewrite_known_site_url(url) == url, url
+
+
+def test_oversized_response_is_not_retried_with_a_browser_identity():
+    calls = []
+
+    def _too_big(url, **kwargs):
+        calls.append(url)
+        raise url_guard.ResponseTooLargeError("too big", request=httpx.Request("GET", url))
+
+    with patch("services.feed_discovery._guarded_get", _too_big), pytest.raises(url_guard.ResponseTooLargeError):
+        _get_with_escalation("https://example.com/feed", timeout=1)
+    assert len(calls) == 1

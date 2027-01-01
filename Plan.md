@@ -14,16 +14,12 @@ Last reprioritized 2026-12-30. Within a tier, items are listed in the order to p
 
 ## Tier 1 — bugs worth doing first
 
-Nothing open.
+**Startup fails with `LECTIO_DEBUG=1`** (so `make run` does): the dev-feed auto-subscribe in `lifespan` opens the meta DB with no user bound
+and raises `TenancyUnboundError`.
 
 ## Tier 2 — small, decided fixes
 
-**Redlisten sync takes no feed hold.** A Change URL or Combine during a sync can lose the posts that sync was adding (the next one fetches
-them again for the surviving feed).
-
-**No response size limit on most outbound fetches.** `url_guard.safe_get` reads the whole body, so a hostile server can exhaust memory.
-`httpx` 0.29.0 makes it worse (unbounded decompression, stacked `Content-Encoding`; Snyk reports two advisories, no release past 0.29.0 as
-of 2026-12-30). Take the `httpx` release when it lands, and give `safe_get` a byte cap.
+Nothing open.
 
 ## Tier 3 — sized, ready to build
 
@@ -271,6 +267,11 @@ just worked. Fix with the same "the site was never actually tested" rule, and pe
 - Persist `HostEscalationState` to a `host_fetch_tiers` table if in-memory proves insufficient.
 - Key `_autofetch_failed_hosts` on deepest-available-tier, same fix `HostEscalationState`'s
   cooldown got, if it matters in practice.
+
+### `httpx` release after 0.29.0
+
+Take it when it lands: 0.29.0 decompresses without a limit (Snyk reports two advisories; no newer release as of 2026-12-31). `safe_get` caps
+the body and refuses stacked encodings meanwhile, but one gzip chunk can still expand to about 64MB before the cap is checked.
 
 ### HTTP/2-only feed hosts: 426 Upgrade Required (2026-10-12)
 
