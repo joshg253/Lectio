@@ -472,6 +472,14 @@ class FeedRefreshService:
                     self._held -= keys
                     self._feed_state.notify_all()
 
+    @contextlib.contextmanager
+    def writing(self, feed_url: str) -> Generator[str]:
+        """Keep Change URL and Combine off *feed_url* while another service stores entries for it. Yields its current address."""
+        with self.delivering([feed_url]):
+            with self._get_reader() as reader:
+                live = reader.get_feed(feed_url, None) is not None  # subscribed again since it moved: its posts are its own
+            yield feed_url if live else self.current_address(feed_url)
+
     def moved(self, old_url: str, new_url: str) -> None:
         """Remember a Change URL, so a pass that fetched the feed under its old address still delivers from it."""
         user_id = _tenant_key()

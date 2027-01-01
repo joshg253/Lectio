@@ -119,6 +119,11 @@ class PageFetchError(Exception):
         super().__init__(message or f"page fetch failed for {url!r} (deepest tier tried: {tier}, status: {status_code})")
 
 
+def _too_large_error(url: str, tier: FetchTier, exc: Exception) -> PageFetchError:
+    """An oversized response ends the ladder: it is not a refusal, so no deeper tier and no host cooldown."""
+    return PageFetchError(url, status_code=None, tier=tier, challenge=None, response=None, message=f"{url}: {exc}")
+
+
 @dataclass(frozen=True)
 class _Attempt:
     tier: FetchTier
@@ -528,7 +533,10 @@ class PageFetcher:
             return _attempt_from_response(tier, response)
         except httpx.RemoteProtocolError as exc:
             if tier in ("honest", "browser"):
-                fallback = self._urllib_fallback(url, headers.get("User-Agent", self._honest_user_agent))
+                try:
+                    fallback = self._urllib_fallback(url, headers.get("User-Agent", self._honest_user_agent))
+                except url_guard.ResponseTooLargeError as too_large:
+                    raise _too_large_error(url, tier, too_large) from too_large
                 if fallback is not None:
                     html_text, final_url, resp_headers = fallback
                     return _Attempt(
@@ -541,6 +549,8 @@ class PageFetcher:
                         error=None,
                     )
             return _Attempt(tier=tier, status=None, html=None, final_url=url, headers={}, response=None, error=exc)
+        except url_guard.ResponseTooLargeError as exc:
+            raise _too_large_error(url, tier, exc) from exc
         except httpx.HTTPError as exc:
             return _Attempt(tier=tier, status=None, html=None, final_url=url, headers={}, response=None, error=exc)
 
@@ -579,10 +589,15 @@ class PageFetcher:
             opener = _ureq.build_opener(_SafeRedirectHandler)
             req = _ureq.Request(url, headers={"User-Agent": user_agent})
             with opener.open(req, timeout=10) as resp:
-                html_text = resp.read().decode("utf-8", errors="replace")
+                body = resp.read(url_guard.MAX_RESPONSE_BYTES + 1)
+                if len(body) > url_guard.MAX_RESPONSE_BYTES:
+                    raise url_guard.ResponseTooLargeError("response too large", request=httpx.Request("GET", url))
+                html_text = body.decode("utf-8", errors="replace")
                 final_url = resp.url
                 resp_headers = dict(resp.headers.items())
             return html_text, final_url, resp_headers
+        except url_guard.ResponseTooLargeError:
+            raise
         except Exception:
             return None
 

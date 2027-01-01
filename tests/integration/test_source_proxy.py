@@ -19,41 +19,18 @@ def _allow_outbound(monkeypatch):
     monkeypatch.setattr(main.url_guard, "is_safe_outbound_url", lambda _url: True)
 
 
-class _MockHTTPXResponse:
-    def __init__(self, text: str, status_code: int = 200, url: str = "https://example.com/page"):
-        self.text = text
-        self.status_code = status_code
-        self.url = httpx.URL(url)
-        self.is_redirect = False
-        self.headers = {}
-        self.content = text.encode()
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise httpx.HTTPStatusError(
-                "error",
-                request=httpx.Request("GET", self.url),
-                response=httpx.Response(self.status_code),
-            )
+def _MockHTTPXResponse(text: str, status_code: int = 200) -> httpx.Response:
+    return httpx.Response(status_code, text=text)
 
 
-def _make_mock_client(response: _MockHTTPXResponse):
-    """Return a class that mimics httpx.Client as a context manager."""
+def _make_mock_client(response: httpx.Response):
+    """Stand-in for the httpx.Client class whose requests all answer with *response*."""
+    real_client = httpx.Client
 
-    class _Client:
-        def __init__(self, **_kw):
-            pass
+    def _client(**kwargs):
+        return real_client(**{**kwargs, "transport": httpx.MockTransport(lambda _request: response)})  # ty: ignore[invalid-argument-type]
 
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_):
-            pass
-
-        def get(self, url, **_kwargs):
-            return response
-
-    return _Client
+    return _client
 
 
 # ---------------------------------------------------------------------------
@@ -98,7 +75,7 @@ def test_normal_page_includes_base_tag(monkeypatch):
     monkeypatch.setattr(
         httpx,
         "Client",
-        _make_mock_client(_MockHTTPXResponse(page_html, url="https://example.com/article")),
+        _make_mock_client(_MockHTTPXResponse(page_html)),
     )
     resp = main.build_source_proxy_response("https://example.com/article")
     body = bytes(resp.body).decode()
@@ -110,7 +87,7 @@ def test_normal_page_includes_proxy_bar(monkeypatch):
     monkeypatch.setattr(
         httpx,
         "Client",
-        _make_mock_client(_MockHTTPXResponse(page_html, url="https://example.com/article")),
+        _make_mock_client(_MockHTTPXResponse(page_html)),
     )
     resp = main.build_source_proxy_response("https://example.com/article")
     body = bytes(resp.body).decode()

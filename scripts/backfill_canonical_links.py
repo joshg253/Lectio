@@ -108,8 +108,7 @@ def resolve_live(url: str) -> str | None:
 
     try:
         with url_guard.build_client(timeout=10.0, headers={"User-Agent": "Lectio/1.0 (+https://github.com/joshg253/Lectio)"}) as client:
-            resp = url_guard.safe_get(client, url, headers={"User-Agent": "Lectio/1.0"})
-        final = str(resp.url)
+            _, final, _ = url_guard.safe_get_prefix(client, url, max_bytes=1, headers={"User-Agent": "Lectio/1.0"})
         if final != url and not is_redirector_link(final):
             return final
     except Exception:

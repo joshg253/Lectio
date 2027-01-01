@@ -9,6 +9,7 @@ covered separately in test_url_guard.py.
 from __future__ import annotations
 
 import asyncio
+import gzip
 
 import httpx
 import pytest
@@ -163,3 +164,51 @@ def test_prefix_stops_reading_after_max_bytes(allow_public):
 def test_prefix_blocks_an_unsafe_redirect(allow_public):
     with _sync_client() as client, pytest.raises(url_guard.UnsafeURLError):
         url_guard.safe_get_prefix(client, "https://pub.test/redir-evil", max_bytes=1024)
+
+
+# --- response size cap ----------------------------------------------------------------------------------------------------------------
+
+
+def _streaming_handler(stream, headers=None):
+    return httpx.MockTransport(lambda request: httpx.Response(200, headers=headers or {}, stream=stream))
+
+
+def test_oversized_body_is_refused_without_reading_it_all(allow_public):
+    stream = _CountingStream()
+    with httpx.Client(transport=_streaming_handler(stream)) as client, pytest.raises(url_guard.ResponseTooLargeError):
+        url_guard.safe_get(client, "https://pub.test/big", max_bytes=64 * 1024)
+    assert stream.pulled <= 6
+
+
+def test_body_under_the_cap_reads_normally(allow_public):
+    with _sync_client() as client:
+        resp = url_guard.safe_get(client, "https://pub.test/img", max_bytes=3)
+    assert (resp.content, resp.text) == (b"PNG", "PNG")
+
+
+def test_oversized_async_body_is_refused(allow_public):
+    async def run():
+        async with _async_client() as client:
+            await url_guard.safe_get_async(client, "https://pub.test/img", max_bytes=2)
+
+    with pytest.raises(url_guard.ResponseTooLargeError):
+        asyncio.run(run())
+
+
+@pytest.mark.parametrize("encoding", ["gzip, gzip", "deflate, gzip"])
+def test_stacked_content_encoding_is_refused(allow_public, encoding):
+    stream = _CountingStream()
+    transport = _streaming_handler(stream, {"content-encoding": encoding})
+    with httpx.Client(transport=transport) as client, pytest.raises(url_guard.ResponseTooLargeError):
+        url_guard.safe_get(client, "https://pub.test/bomb")
+    with httpx.Client(transport=transport) as client, pytest.raises(url_guard.ResponseTooLargeError):
+        url_guard.safe_get_prefix(client, "https://pub.test/bomb", max_bytes=1024)
+    assert stream.pulled == 0
+
+
+def test_cap_counts_decompressed_bytes(allow_public):
+    body = gzip.compress(b"x" * (64 * 1024))
+    headers = {"content-encoding": "gzip"}
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, headers=headers, stream=httpx.ByteStream(body)))
+    with httpx.Client(transport=transport) as client, pytest.raises(url_guard.ResponseTooLargeError):
+        url_guard.safe_get(client, "https://pub.test/z", max_bytes=len(body) * 2)

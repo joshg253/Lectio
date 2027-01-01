@@ -51,7 +51,8 @@ that would duplicate one already on the new URL, and offline captures that confl
 
 Both URLs are held while a change runs, as are all of a Combine's feeds (`FeedRefreshService.hold_feeds`): refresh skips them and reports
 them skipped, and the rules pass and Reparse wait; a feed that stays busy for 30s answers 409. The new URL is probed before the hold. A rules
-pass that fetched the feed under its old address also covers the new one. Redlisten sync does not take part (see `Plan.md`).
+pass that fetched the feed under its old address also covers the new one. Redlisten sync holds each feed only while storing its posts
+(`FeedRefreshService.writing`), not during the request, and stores them under the feed's current address.
 
 A host move re-creates entries whose id names the old host (`migrate_entry_to_new_host`), once every row has moved, and leaves no
 tombstone for the old id. Each keeps its received time, sent claims, digest

@@ -85,13 +85,17 @@ def test_callback_url_for(tmp_path):
 # ------------------------------------------------------------------ hub discovery
 
 
+def _answering(handler):
+    """Patch httpx.Client so every request it makes is answered by *handler*."""
+    real_client = httpx.Client
+    return patch("httpx.Client", lambda *a, **k: real_client(*a, **{**k, "transport": httpx.MockTransport(handler)}))  # ty: ignore[invalid-argument-type]
+
+
 def test_discover_hub_from_link_header(tmp_path):
     svc = _build_service(tmp_path / "meta.sqlite")
-    mock_resp = MagicMock()
-    mock_resp.headers = {"link": f'<{_HUB_URL}>; rel="hub", <{_FEED_URL}>; rel="self"'}
-    mock_resp.text = "<rss/>"
-    with patch("httpx.Client") as mock_client_cls:
-        mock_client_cls.return_value.__enter__.return_value.get.return_value = mock_resp
+    link = f'<{_HUB_URL}>; rel="hub", <{_FEED_URL}>; rel="self"'
+    mock_resp = httpx.Response(200, headers={"link": link}, text="<rss/>")
+    with _answering(lambda _request: mock_resp):
         hub = svc._discover_hub_url(_FEED_URL)
     assert hub == _HUB_URL
 
@@ -103,11 +107,8 @@ def test_discover_hub_from_xml_body(tmp_path):
         'xmlns:atom="http://www.w3.org/2005/Atom">'
         f'<channel><atom:link rel="hub" href="{_HUB_URL}"/></channel></rss>'
     )
-    mock_resp = MagicMock()
-    mock_resp.headers = {}
-    mock_resp.text = xml
-    with patch("httpx.Client") as mock_client_cls:
-        mock_client_cls.return_value.__enter__.return_value.get.return_value = mock_resp
+    mock_resp = httpx.Response(200, text=xml)
+    with _answering(lambda _request: mock_resp):
         hub = svc._discover_hub_url(_FEED_URL)
     assert hub == _HUB_URL
 
@@ -116,30 +117,27 @@ def test_discover_hub_atom_href_first(tmp_path):
     """href before rel should also be found."""
     svc = _build_service(tmp_path / "meta.sqlite")
     xml = f'<feed xmlns="http://www.w3.org/2005/Atom"><link href="{_HUB_URL}" rel="hub"/></feed>'
-    mock_resp = MagicMock()
-    mock_resp.headers = {}
-    mock_resp.text = xml
-    with patch("httpx.Client") as mock_client_cls:
-        mock_client_cls.return_value.__enter__.return_value.get.return_value = mock_resp
+    mock_resp = httpx.Response(200, text=xml)
+    with _answering(lambda _request: mock_resp):
         hub = svc._discover_hub_url(_FEED_URL)
     assert hub == _HUB_URL
 
 
 def test_discover_hub_not_found(tmp_path):
     svc = _build_service(tmp_path / "meta.sqlite")
-    mock_resp = MagicMock()
-    mock_resp.headers = {}
-    mock_resp.text = "<rss><channel><title>No hub here</title></channel></rss>"
-    with patch("httpx.Client") as mock_client_cls:
-        mock_client_cls.return_value.__enter__.return_value.get.return_value = mock_resp
+    mock_resp = httpx.Response(200, text="<rss><channel><title>No hub here</title></channel></rss>")
+    with _answering(lambda _request: mock_resp):
         hub = svc._discover_hub_url(_FEED_URL)
     assert hub is None
 
 
 def test_discover_hub_http_error(tmp_path):
     svc = _build_service(tmp_path / "meta.sqlite")
-    with patch("httpx.Client") as mock_client_cls:
-        mock_client_cls.return_value.__enter__.return_value.get.side_effect = Exception("timeout")
+
+    def _timeout(request):
+        raise httpx.ConnectTimeout("timeout", request=request)
+
+    with _answering(_timeout):
         hub = svc._discover_hub_url(_FEED_URL)
     assert hub is None
 
