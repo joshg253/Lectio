@@ -491,6 +491,16 @@ def test_urllib_fallback_refuses_an_oversized_body(monkeypatch):
         def read(self, size=-1):
             return b"x" * (size if size > 0 else 10_000)
 
+    calls = []
+
+    def _dropped(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        raise httpx.RemoteProtocolError("dropped", request=request)
+
+    _patch_build_client(monkeypatch, _dropped)
+    monkeypatch.setattr(url_guard, "is_safe_outbound_url", lambda _u: True)
     monkeypatch.setattr("urllib.request.OpenerDirector.open", lambda *a, **kw: _Endless())
     monkeypatch.setattr(url_guard, "MAX_RESPONSE_BYTES", 1024)
-    assert _fetcher()._urllib_fallback("https://example.com/big", "Lectio/0.1") is None
+    with pytest.raises(page_fetch.PageFetchError):
+        _fetcher().fetch("https://example.com/big")
+    assert len(calls) == 1  # no deeper tier

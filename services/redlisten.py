@@ -376,7 +376,9 @@ def refresh_reddit_feeds(
     if on_new_entries is not None:
         for url in fresh:
             try:
-                on_new_entries(url)
+                with writing(url) as current:  # a URL change may have finished since the posts were stored
+                    pass
+                on_new_entries(current)
             except Exception:  # noqa: BLE001 — a failed follow-up must not fail the sweep
                 LOGGER.exception("[redlisten] new-entries hook failed for %s", url)
     LOGGER.info("[redlisten] sweep added %d entries at %s", added, datetime.now(timezone.utc).isoformat())

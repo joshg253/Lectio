@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import nullcontext
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -396,3 +397,16 @@ def test_corrupt_stored_usage_is_ignored():
     assert svc.get_stats(conn, [], NOW)["requests_used"] is None
     svc._record_usage(conn, {"requests_used": 1}, NOW)
     assert svc.get_stats(conn, [], NOW)["requests_used"] == 1
+
+
+def test_follow_up_runs_on_the_address_the_feed_has_by_then():
+    """A URL change can finish between storing the posts and running the hook."""
+    url, moved = "https://www.reddit.com/r/Python/.rss", "https://www.reddit.com/r/snake/.rss"
+    addresses = iter([url, moved])
+    hooked = []
+    client = _client(_resp(body=_listing(_post("Python", "a"))))
+    with patch.object(svc.httpx, "Client", return_value=client):
+        svc.refresh_reddit_feeds(
+            _meta(), _reader(url), "k", now=10_000.0, on_new_entries=hooked.append, writing=lambda _u: nullcontext(next(addresses))
+        )
+    assert hooked == [moved]

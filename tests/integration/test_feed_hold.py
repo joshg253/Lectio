@@ -191,9 +191,12 @@ def _titles(feed_url):
         return [e.title for e in reader.get_entries(feed=feed_url)]
 
 
-def test_redlisten_sync_waits_for_a_held_feed(reddit_feed):
+def test_redlisten_sync_waits_for_a_held_feed(reddit_feed, monkeypatch):
+    fetched = threading.Event()
+    monkeypatch.setattr(redlisten, "_get_listing", lambda *a, **kw: fetched.set() or [reddit_feed])
     with main.feed_refresh_service.hold_feeds([REDDIT], timeout=1):
         thread = _in_thread(lambda: main._redlisten_manual_sync([REDDIT]))
+        assert fetched.wait(5)  # past the request, so what follows is the wait for the hold
         thread.join(0.5)
         assert thread.is_alive()
         assert _titles(REDDIT) == []
@@ -212,14 +215,18 @@ def test_redlisten_posts_follow_a_url_change_made_during_the_fetch(reddit_feed, 
 
 
 def test_redlisten_sync_skips_a_feed_removed_during_the_fetch(reddit_feed, monkeypatch):
+    fetched = []
+
     def _listing(*args, **kwargs):
+        fetched.append(True)
         with main.get_reader() as reader:
             reader.delete_feed(REDDIT)
         return [reddit_feed]
 
     monkeypatch.setattr(redlisten, "_get_listing", _listing)
     main._redlisten_manual_sync([REDDIT])
-    assert redlisten.last_error(main.get_meta_connection()) == ""
+    assert fetched and redlisten.last_error(main.get_meta_connection()) == ""
+    assert _titles(REDDIT) == []
 
 
 def test_redlisten_posts_stay_with_an_old_address_subscribed_again(reddit_feed):
