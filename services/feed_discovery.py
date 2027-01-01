@@ -64,8 +64,8 @@ def _get_with_escalation(url: str, *, timeout: float) -> tuple[httpx.Response | 
         resp = _guarded_get(url, timeout=timeout)
         if resp.status_code not in _REFUSAL_STATUSES:
             return resp, False
-    except url_guard.UnsafeURLError:
-        raise
+    except url_guard.UnsafeURLError, url_guard.ResponseTooLargeError:
+        raise  # neither is a refusal a browser identity would change
     except Exception:
         resp = None  # transport error / timeout — fall through to browser retry
     try:

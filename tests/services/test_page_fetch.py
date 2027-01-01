@@ -456,3 +456,41 @@ def test_known_host_outage_page_is_still_a_failure(monkeypatch, body):
     _patch_build_client(monkeypatch, handler)
     with pytest.raises(page_fetch.PageFetchError):
         _fetcher().fetch("https://www.smbc-comics.com/comic/x")
+
+
+def test_oversized_page_stops_the_ladder_without_cooling_the_host(monkeypatch):
+    """Too big is not a refusal: no other identity is tried and the host stays usable."""
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        headers = {"content-type": "text/html"}
+        if request.url.path == "/big":
+            headers["content-encoding"] = "gzip, gzip"
+        return httpx.Response(200, headers=headers, stream=httpx.ByteStream(b"<html>ok</html>"))
+
+    _patch_build_client(monkeypatch, handler)
+    fetcher = _fetcher()
+    with pytest.raises(page_fetch.PageFetchError):
+        fetcher.fetch("https://example.com/big")
+    assert calls == ["/big"]
+    assert fetcher.fetch("https://example.com/small").status == 200
+
+
+def test_urllib_fallback_refuses_an_oversized_body(monkeypatch):
+    class _Endless:
+        url = "https://example.com/big"
+        headers: dict = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def read(self, size=-1):
+            return b"x" * (size if size > 0 else 10_000)
+
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", lambda *a, **kw: _Endless())
+    monkeypatch.setattr(url_guard, "MAX_RESPONSE_BYTES", 1024)
+    assert _fetcher()._urllib_fallback("https://example.com/big", "Lectio/0.1") is None

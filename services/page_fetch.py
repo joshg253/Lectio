@@ -541,6 +541,9 @@ class PageFetcher:
                         error=None,
                     )
             return _Attempt(tier=tier, status=None, html=None, final_url=url, headers={}, response=None, error=exc)
+        except url_guard.ResponseTooLargeError as exc:
+            # Not a refusal: no deeper tier, and no host cooldown.
+            raise PageFetchError(url, status_code=None, tier=tier, challenge=None, response=None, message=f"{url}: {exc}") from exc
         except httpx.HTTPError as exc:
             return _Attempt(tier=tier, status=None, html=None, final_url=url, headers={}, response=None, error=exc)
 
@@ -579,7 +582,10 @@ class PageFetcher:
             opener = _ureq.build_opener(_SafeRedirectHandler)
             req = _ureq.Request(url, headers={"User-Agent": user_agent})
             with opener.open(req, timeout=10) as resp:
-                html_text = resp.read().decode("utf-8", errors="replace")
+                body = resp.read(url_guard.MAX_RESPONSE_BYTES + 1)
+                if len(body) > url_guard.MAX_RESPONSE_BYTES:
+                    return None
+                html_text = body.decode("utf-8", errors="replace")
                 final_url = resp.url
                 resp_headers = dict(resp.headers.items())
             return html_text, final_url, resp_headers
