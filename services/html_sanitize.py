@@ -1027,7 +1027,14 @@ def _is_math_img(tag) -> bool:
     return any(str(c).startswith("valign-") or str(c) == "align-center" for c in cls)
 
 
-def sanitize_html(content: str) -> str:
+def render_markdown(text: str, *extensions) -> str:
+    """Markdown source to HTML, for every place a body arrives as Markdown. The result is unsanitized."""
+    import markdown
+
+    return markdown.markdown(text, extensions=["fenced_code", "tables", "sane_lists", *extensions])
+
+
+def sanitize_html(content: str, *, pseudo_tags: bool = True) -> str:
     """Return ``content`` with only allowlisted tags/attributes (embeds kept).
 
     Parses with the ``lxml`` BeautifulSoup backend rather than ``html.parser`` --
@@ -1123,7 +1130,8 @@ def sanitize_html(content: str) -> str:
     # the NavigableString). Re-parse as HTML so they become real elements and
     # render correctly. Skip code/pre contexts where literal angle brackets are
     # intentional. Newly inserted elements are sanitized inline.
-    for text_node in soup.find_all(string=True):
+    # ``pseudo_tags=False`` is for bodies whose escaped tags are text the author typed (rendered Reddit Markdown).
+    for text_node in soup.find_all(string=True) if pseudo_tags else ():
         text = str(text_node)
         if "<" not in text or isinstance(text_node, Comment):
             continue

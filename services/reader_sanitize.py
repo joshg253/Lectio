@@ -182,12 +182,6 @@ def _looks_like_markdown(text: str) -> bool:
     return not _HTML_TAG_RE.search(text) and bool(_MARKDOWN_HINT_RE.search(text))
 
 
-def _render_markdown(text: str) -> str:
-    import markdown as _markdown  # same call main.markdown_to_article_html makes
-
-    return _markdown.markdown(text, extensions=["fenced_code", "tables", "sane_lists"])
-
-
 def _sanitize_entry(entry, feed_url: str = ""):
     """Return ``entry`` with its content/summary run through html_sanitize, and
     any placeholder publish date dropped.
@@ -218,7 +212,7 @@ def _sanitize_entry(entry, feed_url: str = ""):
 
     def _clean(raw: str) -> str:
         if not is_youtube and _looks_like_markdown(raw):
-            raw = _render_markdown(raw)
+            raw = html_sanitize.render_markdown(raw)
         # Resolve BEFORE sanitizing: the sanitizer's embed host-allowlist judges
         # absolute URLs, which is what feedparser used to hand it.
         return html_sanitize.sanitize_html(html_sanitize.resolve_relative_urls(raw, base))

@@ -113,7 +113,8 @@ the feed stays empty and Feed Properties says why. New posts arrive about hourly
 plan allows 1,000 requests a month: up to 10 subreddits share one request, more than that costs a second request per check and goes over the
 limit. A quota or rate-limit reply pauses checks and the log warns at 80%. Settings → Integrations → Reddit shows the plan, requests used
 this month (updated after each check), how many subreddits and profiles you follow, the projected monthly requests and hints; the "Check
-plan and usage" button asks Redlisten directly and costs one request.
+plan and usage" button asks Redlisten directly and costs one request. Self posts show their text; a link post's title opens the linked
+page, and its body links to the Reddit thread.
 
 **OPML keeps folder refresh intervals.** An export records each folder's custom refresh interval, All Feeds included, and an import restores
 it to any folder that doesn't have one of its own, so importing never replaces an interval you've already set.
