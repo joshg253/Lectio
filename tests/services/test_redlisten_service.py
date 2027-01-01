@@ -418,7 +418,7 @@ def test_link_post_body_links_to_the_thread():
     post = {**_post("deals", "c"), "is_self": False, "url": "https://shop.example.com/item"}
     entry = svc.reddit_service.post_to_entry(post, "u")
     assert entry["link"] == "https://shop.example.com/item"
-    assert f'href="{entry["id"]}"' in entry["summary"]
+    assert f'href="{entry["id"]}">Comments on Reddit</a>' in entry["summary"]
 
 
 def test_self_post_gets_no_extra_thread_link():
@@ -455,3 +455,15 @@ def test_bare_urls_become_links():
 
 def test_spoiler_is_not_turned_into_a_quote():
     assert "<blockquote>" not in _body(">!the ending!<")
+
+
+def test_typed_inline_tags_stay_text():
+    body = _body("use <b>bold</b> here")
+    assert "&lt;b&gt;" in body
+    assert "<b>" not in body
+
+
+def test_emphasis_around_a_url_survives():
+    body = _body("_https://example.com/a_")
+    assert "<em>" in body
+    assert 'href="https://example.com/a"' in body

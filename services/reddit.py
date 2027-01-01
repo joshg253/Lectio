@@ -109,7 +109,7 @@ def _clean_summary(raw: str) -> str:
 
 
 # A URL typed without link syntax; one level of parentheses is part of it, trailing punctuation is not.
-_BARE_URL = r"""(https?://(?:\([^\s<>()]*\)|[^\s<>()])*(?:\([^\s<>()]*\)|[^\s<>().,;:!?"'\]*]))"""
+_BARE_URL = r"""(https?://(?:\([^\s<>()]*\)|[^\s<>()])*(?:\([^\s<>()]*\)|[^\s<>().,;:!?"'\]*_~]))"""
 
 
 class _BareURL(InlineProcessor):
@@ -136,7 +136,7 @@ def _markdown_summary(text: str) -> str:
         return ""
     text = re.sub(r"(?m)^>!", r"\\>!", text)  # a spoiler, not a quote
     rendered = html_sanitize.render_markdown(text, _RedditMarkdown())
-    return html_sanitize.sanitize_html(html_sanitize.resolve_relative_urls(rendered, "https://www.reddit.com"))
+    return html_sanitize.sanitize_html(html_sanitize.resolve_relative_urls(rendered, "https://www.reddit.com"), pseudo_tags=False)
 
 
 def thread_link(permalink: str) -> str:
