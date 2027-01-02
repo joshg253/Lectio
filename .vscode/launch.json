@@ -15,7 +15,8 @@
       ],
       "env": {
         "LECTIO_REFRESH_DEBUG": "1",
-        "LECTIO_DEBUG": "1"
+        "LECTIO_DEBUG": "1",
+        "LECTIO_DEV_PORT": "8001"
       },
       "console": "integratedTerminal",
       "jinja": true
