@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated
-from urllib.parse import parse_qs, quote_plus, unquote, urlparse
+from urllib.parse import parse_qs, quote, quote_plus, unquote, urlparse
 
 import httpx
 from fastapi import APIRouter, File, Form, Query, Request, UploadFile
@@ -964,7 +964,12 @@ def starred_asset(asset_hash: str) -> Response:
         source_url = starred_archive_service.source_url_for_asset(asset_hash)
         if source_url:
             filename = attachment_filename_for_url(source_url)
-            headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+            # Header values are Latin-1: give the real name in RFC 5987 form and an ASCII stand-in beside it.
+            fallback = filename.encode("ascii", "replace").decode().replace("?", "_")
+            disposition = f'attachment; filename="{fallback}"'
+            if fallback != filename:
+                disposition += f"; filename*=UTF-8''{quote(filename, safe='')}"
+            headers["Content-Disposition"] = disposition
     return Response(
         content=data,
         media_type=content_type,

@@ -127,6 +127,7 @@ from main import (
     _READ_SORTS,
     BASE_DIR,
     LOGGER,
+    STARRED_ASSET_URL_PREFIX,
     _build_feeds_mode_context,
     _build_read_mode_context,
     _csrf_token_for,
@@ -154,6 +155,7 @@ from main import (
     normalize_tag_value,
     resolve_reader_article_html,
     resolve_reader_backlog,
+    starred_archive_service,
     templates,
 )
 from services import full_content_fetch
@@ -219,12 +221,16 @@ def _inline_images_as_data_uris(article_html: str) -> tuple[str, int, int]:
         if "/api/img" in src:
             qs = parse_qs(urlparse(src).query)
             target = (qs.get("u") or [""])[0] or src
+        archived = target.startswith(STARRED_ASSET_URL_PREFIX)
         try:
-            key = hashlib.sha256(_img_cache_key_url(target).encode("utf-8")).hexdigest()
-            hit = _img_cache_get(key)
+            if archived:
+                hit = starred_archive_service.get_asset(target.removeprefix(STARRED_ASSET_URL_PREFIX))
+            else:
+                key = hashlib.sha256(_img_cache_key_url(target).encode("utf-8")).hexdigest()
+                hit = _img_cache_get(key)
         except Exception:  # noqa: BLE001 — an offline copy is best-effort
             hit = None
-        if hit is None and fetched < _OFFLINE_IMG_MAX_FETCHES:
+        if hit is None and not archived and fetched < _OFFLINE_IMG_MAX_FETCHES:
             fetched += 1
             try:
                 hit = _fetch_image_for_offline(target)

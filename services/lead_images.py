@@ -16,7 +16,7 @@ from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlparse, urlsp
 import feedparser
 import httpx
 
-from services import bluesky, page_fetch, svg_sanitize, tenancy, url_guard
+from services import bluesky, page_fetch, pdf_article, svg_sanitize, tenancy, url_guard
 from services.lead_image_plugins import DEFAULT_LEAD_IMAGE_PLUGINS, LeadImagePlugin
 from services.url_guard import is_safe_outbound_url
 
@@ -3939,6 +3939,8 @@ class LeadImageService:
         same-site or same-origin, meaning browsers will block cross-origin image loads
         from this domain and images should not be used as lead-image candidates.
         """
+        if pdf_article.is_pdf_url(url):
+            return None
         try:
             result = self._page_fetcher.fetch(url, timeout=15.0, refusal_statuses=frozenset({403, 503}))
         except page_fetch.PageFetchError, url_guard.UnsafeURLError:

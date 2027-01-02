@@ -321,6 +321,23 @@ entry instead. If that entry has aged out but its id is itself an http(s) URL
 (common — many feeds use the article URL as the guid), that URL is saved
 normally.
 
+### PDFs
+
+A saved PDF link, or a PDF uploaded from the Save Article modal, becomes an ordinary article built by `services/pdf_article.py`: text as
+paragraphs, each page's images after its text. No layout reconstruction and no OCR. The original and the images are written straight to the
+starred archive, ignoring the feed's attachment-extension policy, **before** the capture is enqueued so the worker never fetches the link as
+a page. Their source URLs use a `lectio-pdf:<sha>/…` scheme that is never fetched; it is only the key `rewrite_html_assets` swaps for the
+local copy.
+
+Because the scheme has no origin to fall back on, the pane rewrites it whether or not the entry is starred, dropping a duplicate capture
+moves those links to the survivor, and only kept entries ever get a body that references them. The worker rebuilds the files for a capture
+whose first fetch failed or whose archive was removed and re-added. Extraction is bounded (pixels, image attempts, content stream size,
+text, wall clock) because a tiny PDF can demand minutes of pure-Python work.
+
+An upload has no URL: its entry id is `lectio:pdf/<sha>`, it has no link and can't be re-fetched, and removing its archive removes the only
+copy. A link is detected by a `.pdf` path or the response's content type (the latter costs a second request, since the page ladder decodes
+bodies as text), capped at the attachment size limit.
+
 ### Saved Articles sidebar view
 
 The tree's top row opens the all-starred view (`star_only=1` at root) with an

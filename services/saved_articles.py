@@ -27,7 +27,7 @@ import sqlite3
 import time
 from collections.abc import Callable
 from datetime import datetime, timezone
-from urllib.parse import parse_qsl, unquote_plus, urldefrag, urlparse
+from urllib.parse import parse_qsl, unquote, unquote_plus, urldefrag, urlparse
 
 from services import entry_content
 
@@ -188,7 +188,7 @@ def _url_slug_words(url: str) -> set[str]:
         parsed = urlparse(url)
     except ValueError:
         return set()
-    text = parsed.path
+    text = unquote(parsed.path)
     if parsed.query:
         # Values only: keys are parameter names, never subject.
         for _key, value in parse_qsl(parsed.query, keep_blank_values=False):
@@ -464,6 +464,15 @@ def restore_entry_content(reader, feed_url: str, entry_id: str, content_json: st
         (content_json, feed_url, entry_id),
     )
     db.commit()
+
+
+def is_kept_entry(reader, conn: sqlite3.Connection, feed_url: str, entry_id: str) -> bool:
+    """A Lectio capture, or a starred or tagged entry: something the archive holds files for."""
+    entry = reader.get_entry((feed_url, entry_id), None)
+    if str(getattr(entry, "added_by", "") or "") == "user":
+        return True
+    starred = conn.execute("SELECT 1 FROM saved_entries WHERE feed_url = ? AND entry_id = ? LIMIT 1", (feed_url, entry_id))
+    return starred.fetchone() is not None or _has_manual_tag(reader, feed_url, entry_id)
 
 
 def refresh_captured_article(
@@ -814,6 +823,68 @@ def _merge_save_into_entry(
     return result
 
 
+def _resurface_saved(reader, conn: sqlite3.Connection, existing, result: dict) -> None:
+    """An explicit re-save means "put this back in my Inbox to read."
+
+    Without this, saving an article that a past Instapaper import had archived (or that the user archived earlier) silently leaves it in
+    Archive marked read — so a fresh save appears to do nothing. Un-archive and mark it unread so it resurfaces."""
+    entry_id = existing.id
+    try:
+        cur = conn.execute(
+            "DELETE FROM archived_entries WHERE feed_url = ? AND entry_id = ?",
+            (SAVED_FEED_URL, entry_id),
+        )
+        # entry_read_state is a read-state OVERRIDE re-applied on refresh, so marking unread in reader alone doesn't stick — the
+        # override flips it back to read. Clear it so the resurfaced-unread state survives.
+        conn.execute(
+            "DELETE FROM entry_read_state WHERE feed_url = ? AND entry_id = ?",
+            (SAVED_FEED_URL, entry_id),
+        )
+        conn.commit()
+        reader.mark_entry_as_unread((SAVED_FEED_URL, entry_id))
+        result["resurfaced"] = bool(cur.rowcount) or bool(existing.read)
+    except Exception as exc:  # noqa: BLE001
+        LOGGER.warning("save-article: resurface failed for %s: %s", entry_id, exc)
+
+
+def save_pdf_upload(reader, conn: sqlite3.Connection, document, *, enqueue_archive: Callable[[str, str], None] | None = None) -> dict:
+    """Save an uploaded PDF (a ``pdf_article.PdfDocument``). There is no URL, so the entry is keyed by the file's hash and has no link;
+    the caller stores the original, which is then the only way back to the file."""
+    entry_id = "lectio:pdf/" + document.original.source_url.removeprefix("lectio-pdf:").split("/", 1)[0]
+    result: dict = {"ok": False, "error": None, "duplicate": False, "feed_url": SAVED_FEED_URL, "entry_id": entry_id}
+    result["title"] = document.title
+    result["created_feed"] = ensure_saved_feed(reader)
+    existing = reader.get_entry((SAVED_FEED_URL, entry_id), None)
+    if existing is not None:
+        result["duplicate"] = True
+        result["title"] = existing.title or document.title
+        _resurface_saved(reader, conn, existing, result)
+    else:
+        try:
+            reader.add_entry(
+                {
+                    "feed_url": SAVED_FEED_URL,
+                    "id": entry_id,
+                    "title": document.title,
+                    "published": UNKNOWN_PUBLISHED,
+                    "content": [{"value": document.html}],
+                }
+            )
+        except Exception:  # noqa: BLE001
+            LOGGER.exception("save-article: add_entry failed for %s", entry_id)
+            result["error"] = "Could not save the PDF."
+            return result
+    conn.execute("INSERT OR IGNORE INTO saved_entries (feed_url, entry_id) VALUES (?, ?)", (SAVED_FEED_URL, entry_id))
+    conn.commit()
+    if enqueue_archive is not None:
+        try:
+            enqueue_archive(SAVED_FEED_URL, entry_id)
+        except Exception as exc:  # noqa: BLE001
+            LOGGER.warning("save-article: archive enqueue failed for %s: %s", entry_id, exc)
+    result["ok"] = True
+    return result
+
+
 def save_article(
     reader,
     conn: sqlite3.Connection,
@@ -889,28 +960,7 @@ def save_article(
     if existing is not None:
         result["duplicate"] = True
         result["title"] = existing.title or clean_url
-        # An explicit re-save means "put this back in my Inbox to read." Without
-        # this, saving an article that a past Instapaper import had archived (or
-        # that the user archived earlier) silently leaves it in Archive marked
-        # read — so a fresh save appears to do nothing. Un-archive and mark it
-        # unread so it resurfaces.
-        try:
-            cur = conn.execute(
-                "DELETE FROM archived_entries WHERE feed_url = ? AND entry_id = ?",
-                (SAVED_FEED_URL, clean_url),
-            )
-            # entry_read_state is a read-state OVERRIDE re-applied on refresh, so
-            # marking unread in reader alone doesn't stick — the override flips it
-            # back to read. Clear it so the resurfaced-unread state survives.
-            conn.execute(
-                "DELETE FROM entry_read_state WHERE feed_url = ? AND entry_id = ?",
-                (SAVED_FEED_URL, clean_url),
-            )
-            conn.commit()
-            reader.mark_entry_as_unread((SAVED_FEED_URL, clean_url))
-            result["resurfaced"] = bool(cur.rowcount) or bool(existing.read)
-        except Exception as exc:  # noqa: BLE001
-            LOGGER.warning("save-article: resurface failed for %s: %s", clean_url, exc)
+        _resurface_saved(reader, conn, existing, result)
         if refresh_content:
             try:
                 new_title, article_html = extract(clean_url)

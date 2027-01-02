@@ -19,6 +19,10 @@ The Saved filter menu's **Capture failed** item lists saves whose page couldn't 
 including saves from feeds you've unsubscribed from, so you can re-fetch or delete them. Timeouts, connection errors and server errors are
 retried automatically by nightly maintenance (a few rows a night, at most 3 times, a week apart); after that they stay on the list.
 
+**Save a PDF.** Paste a PDF's link into Save Article, or upload the file there (25 MB limit). Text and images are extracted into a readable
+article and the original is attached. Tables, columns and page layout stay in the original; a scanned PDF shows its page images but no text. AES-encrypted PDFs can't be read (only the original is kept), and very large or complex pages are
+skipped. Unstarring an uploaded PDF deletes Lectio's only copy.
+
 **Keep the files a post links to.** Some posts are really a wrapper around a
 download — guitar-pro's tab posts link `.gp` files and PDF lyric sheets that
 vanish with the article, so keeping the text without them keeps the wrong half.

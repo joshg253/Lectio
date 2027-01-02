@@ -5679,6 +5679,15 @@ body[data-keyboard-open="1"] .action-modal-panel {
 .afd-msg--warn  { border-color: #b8860b; color: #7a5800; background: #fff3cd; }
 .afd-msg--error { border-color: #c0392b; color: #7b241c; background: #fde8e6; }
 
+.sva-file-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+  color: var(--text);
+}
+
 /* Full-page capture opt-in. Sits between the normal hint and the actions, with
    its own hint indented under it so the caveat reads as belonging to the
    checkbox rather than to the dialog. */
@@ -5689,6 +5698,11 @@ body[data-keyboard-open="1"] .action-modal-panel {
   margin-top: 0.6rem;
   font-size: 0.9rem;
   cursor: pointer;
+}
+.sva-fullpage-label:has(input:disabled),
+.sva-fullpage-label:has(input:disabled) + .sva-fullpage-hint {
+  opacity: 0.45;
+  cursor: default;
 }
 .sva-fullpage-hint {
   margin-top: 0.2rem;
