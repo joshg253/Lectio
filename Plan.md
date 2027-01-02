@@ -18,8 +18,7 @@ Nothing open.
 
 ## Tier 2 — small, decided fixes
 
-**Debug dev feeds assume port 8000**: `_subscribe_dev_feeds` hardcodes it, while `.vscode/launch.json` debugs on 8001, so they never fill
-there.
+Nothing open.
 
 ## Tier 3 — sized, ready to build
 

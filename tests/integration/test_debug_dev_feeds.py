@@ -56,3 +56,21 @@ def test_debug_startup_subscribes_dev_feeds_for_admins_only(monkeypatch):
     with tenancy.user_context("reader2"):
         assert dev_feed_count() == 0
     assert fetched == []  # the server is not listening yet during startup, so a fetch of its own URL can only fail
+
+
+@pytest.mark.parametrize(("configured", "port"), [(None, "8000"), ("", "8000"), ("8001", "8001")])
+def test_dev_feeds_use_the_configured_port(monkeypatch, configured, port):
+    if configured is None:
+        monkeypatch.delenv("LECTIO_DEV_PORT", raising=False)
+    else:
+        monkeypatch.setenv("LECTIO_DEV_PORT", configured)
+    monkeypatch.setattr(main.user_store, "list_users", lambda: [{"user_id": TEST_USER_ID, "is_admin": True}])
+    added: list[str] = []
+    monkeypatch.setattr(main, "_get_lectio_folder_id", lambda conn: 1)
+    monkeypatch.setattr(main, "add_feed_to_folder", lambda url, folder_id: added.append(url))
+    main.ensure_meta_schema()
+
+    main._subscribe_dev_feeds()
+
+    assert len(added) == 6
+    assert all(url.startswith(f"http://127.0.0.1:{port}/dev/feeds/") for url in added)

@@ -2212,7 +2212,7 @@ def _subscribe_dev_feeds() -> None:
     uid = tenancy.current_user_id()
     if not any(u["user_id"] == uid and u.get("is_admin") for u in user_store.list_users()):
         return
-    dev_base = "http://127.0.0.1:8000"
+    dev_base = f"http://127.0.0.1:{os.getenv('LECTIO_DEV_PORT') or '8000'}"
     dev_urls = [f"{dev_base}/dev/feeds/email-{kind}.{ext}" for kind in ("match", "skip") for ext in ("xml", "atom", "json")]
     with get_meta_connection() as conn:
         folder_id = _get_lectio_folder_id(conn)
