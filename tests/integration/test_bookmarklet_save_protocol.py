@@ -87,7 +87,7 @@ def test_save_extracts_from_captured_html_without_fetching(configured, monkeypat
 
 
 def test_save_without_html_falls_back_to_server_fetch(configured, monkeypatch):
-    monkeypatch.setattr(main, "fetch_readability_article", lambda u: ("Fetched Title", "<p>fetched body</p>"))
+    monkeypatch.setattr(main, "fetch_readability_article", lambda u, **_: ("Fetched Title", "<p>fetched body</p>"))
     with _client() as c:
         r = c.post(
             "/api/bookmarklet/save",
@@ -171,7 +171,7 @@ def test_lectio_page_capture_stars_the_wrapped_entry(configured):
 
 def test_lectio_capture_of_aged_out_entry_saves_its_url(configured, monkeypatch):
     """Wrapped entry no longer exists, but its id is the article URL — save that."""
-    monkeypatch.setattr(main, "fetch_readability_article", lambda u: ("Recovered", "<p>body</p>"))
+    monkeypatch.setattr(main, "fetch_readability_article", lambda u, **_: ("Recovered", "<p>body</p>"))
     lectio_page = "http://testserver/?feed_url=https://gone.test/feed&entry_id=https://gone.test/article"
     with _client() as c:
         r = c.post("/api/bookmarklet/save", json={"token": TOKEN, "url": lectio_page})
@@ -184,7 +184,7 @@ def test_lectio_capture_of_aged_out_entry_saves_its_url(configured, monkeypatch)
 def test_foreign_host_with_lectio_like_params_is_not_unwrapped(configured, monkeypatch):
     """Only URLs on THIS instance unwrap — a random site whose query string
     happens to carry feed_url/entry_id params is saved as itself."""
-    monkeypatch.setattr(main, "fetch_readability_article", lambda u: ("Foreign", "<p>x</p>"))
+    monkeypatch.setattr(main, "fetch_readability_article", lambda u, **_: ("Foreign", "<p>x</p>"))
     url = "https://other.example/?feed_url=a&entry_id=b"
     with _client() as c:
         r = c.post("/api/bookmarklet/save", json={"token": TOKEN, "url": url})

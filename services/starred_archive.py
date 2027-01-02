@@ -38,7 +38,7 @@ import httpx
 from PIL import Image as _PILImage
 from readability import Document
 
-from services import tenancy, url_guard
+from services import pdf_article, tenancy, url_guard
 from services.saved_articles import _page_is_a_different_article
 
 LOGGER = logging.getLogger(__name__)
@@ -909,6 +909,12 @@ class StarredArchiveService:
                     is not None
                 )
                 if complete:
+                    # A PDF article's files exist nowhere else, and its body may just have been carried onto the target.
+                    conn.execute(
+                        "UPDATE OR IGNORE archived_asset_link SET feed_url = ?, entry_id = ?"
+                        " WHERE feed_url = ? AND entry_id = ? AND source_url LIKE 'lectio-pdf:%'",
+                        (dst_feed, dst_id, src_feed, src_id),
+                    )
                     # Target already captured — drop the source rows to dedupe.
                     conn.execute(
                         "DELETE FROM archived_asset_link WHERE feed_url = ? AND entry_id = ?",
@@ -937,6 +943,8 @@ class StarredArchiveService:
                         "UPDATE archived_asset_link SET feed_url = ?, entry_id = ? WHERE feed_url = ? AND entry_id = ?",
                         (dst_feed, dst_id, src_feed, src_id),
                     )
+            if complete:
+                self.recompute_content_size_bytes(dst_feed, dst_id)
             return True
         except sqlite3.Error as exc:
             LOGGER.warning(
@@ -1655,7 +1663,10 @@ class StarredArchiveService:
         source_html = ""
         readability_html = ""
         source_fetch_status = "no_link"
-        if entry_link:
+        if self._has_pdf_original(feed_url, entry_id):
+            # The article was built from the PDF at save time; fetching the link again would read a binary as a web page.
+            source_fetch_status = "ok"
+        elif entry_link:
             fetched_page, source_fetch_status = self._fetch_source_page(entry_link)
             source_html = fetched_page[0] if fetched_page else ""
             if fetched_page and self._on_canonical_link is not None:
@@ -1668,6 +1679,10 @@ class StarredArchiveService:
                             entry_link = final_url
                     except Exception as exc:  # noqa: BLE001
                         LOGGER.warning("starred archive: canonical-link hook failed for %s: %s", entry_id, exc)
+            if source_fetch_status == "pdf" and fetched_page:
+                source_html = ""
+                readability_html = self._restore_pdf(entry, fetched_page[0], entry_link, content_html)
+                source_fetch_status = "ok"
             if source_html:
                 try:
                     doc = Document(source_html)
@@ -1881,6 +1896,23 @@ class StarredArchiveService:
     # Helpers
     # ------------------------------------------------------------------
 
+    def _restore_pdf(self, entry, data: bytes, source_url: str, content_html: str) -> str:
+        """Rebuild a saved PDF's original and images (the save's fetch failed, or the archive was removed and re-added).
+
+        Only for articles Lectio built itself: a subscribed post that merely links to a PDF follows the attachment policy. Returns the
+        article HTML to keep as the readable copy when the entry has no body of its own."""
+        if str(getattr(entry, "added_by", "") or "") != "user" and pdf_article.SCHEME not in content_html:
+            return ""
+        document = pdf_article.build_document(data, source_url)
+        for asset in document.assets:
+            self.store_asset(str(entry.feed_url), str(entry.id), asset.source_url, asset.data, asset.content_type)
+        return "" if content_html else document.html
+
+    def _has_pdf_original(self, feed_url: str, entry_id: str) -> bool:
+        # The original specifically: an extracted image alone would leave the worker thinking there is nothing to restore.
+        urls = self.get_entry_asset_map(feed_url, entry_id)
+        return any(url.startswith(pdf_article.SCHEME) and url.endswith(".pdf") for url in urls)
+
     def _lookup_lead_image_url(self, feed_url: str, entry_id: str) -> str | None:
         try:
             with self._get_meta_connection() as conn:
@@ -1936,9 +1968,10 @@ class StarredArchiveService:
 
     def _fetch_text_with_url(self, url: str) -> tuple[str, str] | None:
         """Like _fetch_text but also returns the final URL after redirects."""
-        return self._fetch_source_page(url)[0]
+        fetched, status = self._fetch_source_page(url)
+        return None if status == "pdf" else fetched
 
-    def _fetch_source_page(self, url: str) -> tuple[tuple[str, str] | None, str]:
+    def _fetch_source_page(self, url: str) -> tuple[tuple[Any, str] | None, str]:
         """Fetch a page, returning ((text, final_url) or None, fetch status).
 
         The status is what `_archive_entry` records in `archived_entry.source_fetch_status`, so a dead link, a block, and a
@@ -1946,6 +1979,11 @@ class StarredArchiveService:
         """
         try:
             resp = self._fetch_guarded(url)
+            if resp.text.startswith("%PDF-"):
+                # A binary, not a page to run readability over: hand back the bytes.
+                if len(resp.content) > ATTACHMENT_MAX_BYTES:
+                    return None, "error"
+                return (resp.content, str(resp.url)), "pdf"
             return (resp.text, str(resp.url)), "ok"
         except Exception as exc:  # noqa: BLE001
             status = _classify_fetch_error(exc)
@@ -1989,6 +2027,10 @@ class StarredArchiveService:
             LOGGER.info("starred archive: skipping %s (%d bytes over cap)", source_url, len(raw_bytes))
             return
 
+        self.store_asset(feed_url, entry_id, source_url, raw_bytes, content_type)
+
+    def store_asset(self, feed_url: str, entry_id: str, source_url: str, raw_bytes: bytes, content_type: str) -> bool:
+        """Keep bytes already in hand (a fetched asset, or a PDF's original and images) and link them to an entry."""
         processed = self._process_image(raw_bytes, content_type)
         if processed is None:
             # Couldn't parse as image — store the original bytes as-is.
@@ -2020,6 +2062,8 @@ class StarredArchiveService:
                 )
         except sqlite3.Error as exc:
             LOGGER.warning("starred archive: failed to store asset %s: %s", source_url, exc)
+            return False
+        return True
 
     def _process_image(self, raw_bytes: bytes, source_content_type: str) -> tuple[bytes, str, int | None, int | None] | None:
         """Decode + (optionally) resize + re-encode an image.

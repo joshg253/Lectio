@@ -379,6 +379,16 @@ class PageFetcher:
         host = urlparse(url).netloc.lower()
         return self._state.cookies_for(uid, host, now=time.time())
 
+    def in_cooldown(self, url: str, *, max_tier: FetchTier = "proxy") -> bool:
+        """For a caller that fetches outside the ladder (binary downloads) but must still leave a refusing host alone."""
+        deepest = _deepest_available_tier(self._backends(), max_tier)
+        return self._state.is_blocked(self._user_id(), urlparse(url).netloc.lower(), best_available=deepest, now=self._clock())
+
+    def record_refusal(self, url: str, *, max_tier: FetchTier = "proxy") -> None:
+        deepest = _deepest_available_tier(self._backends(), max_tier)
+        host = urlparse(url).netloc.lower()
+        self._state.record_block(self._user_id(), host, deepest_available=deepest, challenge=None, now=self._clock())
+
     def fetch(
         self,
         url: str,

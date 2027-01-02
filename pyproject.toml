@@ -25,6 +25,7 @@ dependencies = [
     # above is a separate library that only requests/reader's session knows
     # how to use, not something httpx's proxy= kwarg can consume.
     "socksio>=1.0.0",
+    "pypdf>=7.4.2",
 ]
 
 [project.optional-dependencies]

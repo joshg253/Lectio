@@ -40,16 +40,14 @@ order; build 1 first, then 6 and 4:
 `static/themes/light.css` and `dark.css` define about 35 variables each. Audit which are legitimate (vendor code, one-off gradients),
 tokenize the rest, then check contrast per page in both themes. Retint tier; do it incrementally, per area.
 
-### Save a PDF URL as a readable article (2026-12-31)
+### PDF articles in the sync APIs (2027-01-01)
 
-Saving a link to a PDF should give a readable article in Saved, with the original kept as an attachment. The save path has no PDF handling.
+The Fever, GReader, Miniflux and FreshRSS-style APIs serve stored content as is, so a PDF article's images (`lectio-pdf:` sources) don't load in
+third-party clients, and likely not in emailed articles. Text is fine.
 
-1. Detect a PDF on save, capped at the attachment size limit.
-2. Extract the text into article HTML. Needs a new dependency, `pypdf` (pure Python; not yet approved).
-3. Always keep the original as an attachment, whatever the feed's attachment-extension settings.
-4. Title from the filename or first lines; embedded PDF titles are unreliable.
-
-Text only: images, tables and multi-column layouts stay in the original. A scanned PDF is saved as link and attachment, no OCR.
+Also open: removing an upload's archive (unstar, or Remove on its attachment) deletes the only copy with no confirmation, and re-fetching a
+revised PDF leaves the previous original attached. The 25 MB upload limit is checked after the body has been received: `_CSRFMiddleware`
+buffers every POST body in memory, before authentication, so a request-size limit belongs there and covers all upload routes.
 
 ## Tier 4 — needs a plan or a decision
 

@@ -80,15 +80,17 @@ import sqlite3
 import threading
 import time
 from datetime import datetime, timezone
+from typing import Annotated
 from urllib.parse import quote_plus
 
-from fastapi import APIRouter, Form, Query, Request
+from fastapi import APIRouter, File, Form, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
 from main import (
     _SAVED_DUP_BODY_HEAD_CHARS,
     _SAVED_DUP_BODY_SQL_CHARS,
+    ATTACHMENT_MAX_BYTES,
     CAPTURE_MODE_FULL,
     LOGGER,
     _autofile_excluded_targets,
@@ -107,6 +109,7 @@ from main import (
     _refresh_captured_article_for_current_user,
     _run_in_user_context,
     _save_article_for_current_user,
+    _save_pdf_upload_for_current_user,
     _saved_dup_groups,
     _saved_dup_host_slug,
     _scope_refetchable,
@@ -907,6 +910,20 @@ def save_article_route(request: Request, url: str = Form(...), mode: str = Form(
         url=f"/?list_feed_url={quote_plus(result['feed_url'])}{entry_query}",
         status_code=303,
     )
+
+
+@router.post("/articles/upload-pdf")
+def upload_pdf_route(pdf_file: Annotated[UploadFile, File(...)]):
+    """Save an uploaded PDF (Save Article modal). A plain ``def``: parsing is CPU-bound and belongs in the threadpool."""
+    data = pdf_file.file.read(ATTACHMENT_MAX_BYTES + 1)
+    if len(data) > ATTACHMENT_MAX_BYTES:
+        limit = ATTACHMENT_MAX_BYTES // (1024 * 1024)
+        return JSONResponse({"ok": False, "error": f"The PDF is over the {limit} MB limit."}, status_code=413)
+    try:
+        result = _save_pdf_upload_for_current_user(data, pdf_file.filename or "document.pdf")
+    except ValueError:
+        return JSONResponse({"ok": False, "error": "That file is not a PDF."}, status_code=400)
+    return JSONResponse(result, status_code=200 if result["ok"] else 400)
 
 
 @router.get("/articles/save")

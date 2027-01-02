@@ -20412,10 +20412,29 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
         const svaSpinner = document.getElementById('sva-spinner');
         const svaSubmit = document.getElementById('sva-submit');
         const svaFullPage = document.getElementById('sva-fullpage');
+        const svaFile = document.getElementById('sva-file');
         if (!svaModal || !svaUrl || !svaSubmit) return;
 
         const validUrl = () => /^https?:\/\/\S+\.\S+/i.test(svaUrl.value.trim());
-        svaUrl.addEventListener('input', () => { svaSubmit.disabled = !validUrl(); });
+        const canSubmit = () => Boolean(svaFile?.files.length) || validUrl();
+        // Whole-page capture means nothing for a PDF. A link that doesn't end in .pdf can't be told apart until it's fetched.
+        const syncFullPage = () => {
+          if (!svaFullPage) return;
+          const isPdf = Boolean(svaFile?.files.length) || /\.pdf(?:$|[?#])/i.test(svaUrl.value.trim());
+          svaFullPage.disabled = isPdf;
+          if (isPdf) svaFullPage.checked = false;
+        };
+        // One source at a time: picking a file clears the URL and typing a URL drops the file.
+        svaUrl.addEventListener('input', () => {
+          if (svaFile && svaUrl.value) svaFile.value = '';
+          svaSubmit.disabled = !canSubmit();
+          syncFullPage();
+        });
+        svaFile?.addEventListener('change', () => {
+          if (svaFile.files.length) svaUrl.value = '';
+          svaSubmit.disabled = !canSubmit();
+          syncFullPage();
+        });
         svaUrl.addEventListener('keydown', (e) => {
           if (e.key === 'Enter' && !svaSubmit.disabled) svaSubmit.click();
         });
@@ -20425,9 +20444,11 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
           svaMsg.hidden = true;
           svaMsg.textContent = '';
           svaUrl.value = '';
+          if (svaFile) svaFile.value = '';
           // Reset the escape hatch each time: it applies to the shape of one
           // page, so leaving it armed would silently full-capture the next save.
           if (svaFullPage) svaFullPage.checked = false;
+          syncFullPage();
           svaSubmit.disabled = true;
           svaSubmit.textContent = 'Save Article';
           svaModal.removeAttribute('hidden');
@@ -20436,15 +20457,21 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
 
         svaSubmit.addEventListener('click', async () => {
           const url = svaUrl.value.trim();
-          if (!url) return;
+          const file = svaFile?.files[0];
+          if (!url && !file) return;
+          let upload = null;
+          if (file) {
+            upload = new FormData();
+            upload.append('pdf_file', file);
+          }
           svaSubmit.disabled = true;
           svaSpinner.hidden = false;
           svaMsg.hidden = true;
           try {
-            const response = await fetch('/articles/save', {
+            const response = await fetch(upload ? '/articles/upload-pdf' : '/articles/save', {
               method: 'POST',
               headers: { 'X-Requested-With': 'lectio-save-article' },
-              body: new URLSearchParams(
+              body: upload || new URLSearchParams(
                 svaFullPage?.checked ? { url, mode: CAPTURE_MODE_FULL } : { url }
               ),
             });
@@ -20460,7 +20487,7 @@ const UNCATEGORIZED_FOLDER_ID = '-1';
           } catch (err) {
             svaMsg.textContent = err.message || 'Could not save the article.';
             svaMsg.hidden = false;
-            svaSubmit.disabled = !validUrl();
+            svaSubmit.disabled = !canSubmit();
             svaSpinner.hidden = true;
           }
         });

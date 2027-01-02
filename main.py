@@ -87,6 +87,7 @@ from services import reddit as reddit_service
 from services import redlisten as redlisten_service
 from services import inoreader as inoreader_service
 from services import passwords
+from services import pdf_article
 from services import podcast_audio
 from services import podcast_feed_discovery
 from services import content_edits
@@ -11539,7 +11540,7 @@ def _discover_suggested_audio_feed(feed_url: str) -> str:
                 link = (entry.link or "").strip()
                 if link:
                     break
-        if not link or not url_guard.is_safe_outbound_url(link):
+        if not link or pdf_article.is_pdf_url(link) or not url_guard.is_safe_outbound_url(link):
             return ""
         resp = _polite_safe_get(link, timeout=8.0)
         if resp.status_code != 200 or not resp.text:
@@ -13087,6 +13088,10 @@ def fetch_readability_article(
     *capture*, when given, receives the raw response body under ``"raw_html"``.
     readability strips head metadata, so a caller wanting the page's publish date
     would otherwise have to fetch it a second time."""
+    if pdf_article.is_pdf_url(source_url):
+        pdf = _fetch_pdf_article(source_url, capture, ignore_cooldown)
+        if pdf is not None:
+            return pdf
     result = page_fetcher.fetch(
         source_url,
         timeout=12.0,
@@ -13094,12 +13099,56 @@ def fetch_readability_article(
         max_tier=max_tier,
         ignore_cooldown=ignore_cooldown,
     )
+    if _is_pdf_response(result):
+        pdf = _fetch_pdf_article(source_url, capture, ignore_cooldown)
+        if pdf is not None:
+            return pdf
     if capture is not None:
         capture["raw_html"] = result.html
     if _is_markdown_response(result.headers.get("content-type", ""), source_url):
         return markdown_to_article_html(result.html, source_url)
     title, article_html = extract_readability_article(result.html, source_url)
     return title, _append_site_embeds(article_html, source_url, result.html)
+
+
+def _is_pdf_response(result) -> bool:
+    return "application/pdf" in result.headers.get("content-type", "").lower() or result.html.startswith("%PDF-")
+
+
+def _fetch_pdf_article(source_url: str, capture: dict | None, ignore_cooldown: bool) -> tuple[str, str] | None:
+    """``(title, article_html)`` for a PDF link, or None when the URL turns out not to serve one.
+
+    The page ladder decodes bodies as text, so the bytes are fetched here, under the attachment size cap. Only a caller that set
+    ``capture["keep_pdf"]`` will store the assets, so anyone else (reader view) gets the text without image references."""
+    if not ignore_cooldown and page_fetcher.in_cooldown(source_url):
+        raise page_fetch.PageFetchError(
+            source_url, status_code=None, tier="honest", challenge=None, response=None, message="host is in cooldown"
+        )
+    with url_guard.build_client(timeout=30.0, follow_redirects=False, headers={"User-Agent": READABILITY_USER_AGENT}) as client:
+        response = url_guard.safe_get(client, source_url, max_bytes=ATTACHMENT_MAX_BYTES)
+    if response.status_code in _READABILITY_REFUSAL_STATUSES | {429}:
+        page_fetcher.record_refusal(source_url)
+    response.raise_for_status()
+    if not pdf_article.looks_like_pdf(response.content):
+        return None
+    pdf_article.note_pdf_url(source_url)
+    document = pdf_article.build_document(response.content, source_url)
+    if capture is not None and capture.get("keep_pdf"):
+        capture["pdf"] = document
+        return document.title, document.html
+    return document.title, re.sub(r"<p><img [^>]*></p>", "", document.html)
+
+
+def _keep_pdf_assets(feed_url: str, entry_id: str, document: pdf_article.PdfDocument) -> bool:
+    """Store a PDF's original and images against the entry. Not subject to the feed's attachment-extension policy.
+
+    False when anything was not stored."""
+    stored = [
+        starred_archive_service.store_asset(feed_url, entry_id, asset.source_url, asset.data, asset.content_type)
+        for asset in document.assets
+    ]
+    starred_archive_service.recompute_content_size_bytes(feed_url, entry_id)
+    return all(stored)
 
 
 # Below this much extracted article text, readability is treated as having
@@ -13418,6 +13467,10 @@ def fetch_full_page_article(
 
     *capture* receives the raw body under ``"raw_html"``, so a caller can mine the
     page's publish date from the fetch it already made."""
+    if pdf_article.is_pdf_url(source_url):
+        pdf = _fetch_pdf_article(source_url, capture, ignore_cooldown)
+        if pdf is not None:
+            return pdf
     result = page_fetcher.fetch(
         source_url,
         timeout=12.0,
@@ -13425,6 +13478,10 @@ def fetch_full_page_article(
         max_tier=max_tier,
         ignore_cooldown=ignore_cooldown,
     )
+    if _is_pdf_response(result):
+        pdf = _fetch_pdf_article(source_url, capture, ignore_cooldown)
+        if pdf is not None:
+            return pdf
     if capture is not None:
         capture["raw_html"] = result.html
     if _is_markdown_response(result.headers.get("content-type", ""), source_url):
@@ -18581,7 +18638,8 @@ def get_entry_detail(feed_url: str, entry_id: str) -> dict | None:
         # If this entry is starred and the archive worker has captured assets,
         # swap inline image URLs to the local /starred-asset route so the
         # entry remains readable even if the source goes down.
-        if is_saved:
+        # A PDF article's images exist only in the archive, starred or not.
+        if is_saved or pdf_article.SCHEME in str(content_html or ""):
             asset_map = starred_archive_service.get_entry_asset_map(str(entry.feed_url), str(entry.id))
             if asset_map:
                 if isinstance(content_html, str) and content_html:
@@ -25179,14 +25237,27 @@ def _save_article_for_current_user(url: str, extract=None, refresh_content: bool
     saves also refresh_content on duplicates (a deliberate re-capture)."""
     if link_canonical.is_redirector_link(url):
         url = _resolve_redirector_url(url)
+    capture: dict = {"keep_pdf": True}
+
+    def _enqueue(feed_url: str, entry_id: str) -> None:
+        if "pdf" in capture:
+            _keep_pdf_assets(feed_url, entry_id, capture["pdf"])
+        starred_archive_service.enqueue_archive(feed_url, entry_id)
+
+    if extract is None or extract is fetch_full_page_article:
+        _base = extract or fetch_readability_article
+
+        def extract(target: str) -> tuple[str, str]:
+            return _base(target, capture=capture)
+
     reader = get_reader()
     with get_meta_connection() as conn:
         result = saved_articles_service.save_article(
             reader,
             conn,
             url,
-            extract=extract or fetch_readability_article,
-            enqueue_archive=starred_archive_service.enqueue_archive,
+            extract=extract,
+            enqueue_archive=_enqueue,
             refresh_content=refresh_content,
             find_existing_entry=_find_subscribed_entry_for_url,
         )
@@ -25199,6 +25270,26 @@ def _save_article_for_current_user(url: str, extract=None, refresh_content: bool
     # list — gating only on "not duplicate" left those stale, so a re-saved
     # article never appeared in the Inbox until the cache expired.
     if result.get("ok") and (not result.get("duplicate") or result.get("resurfaced")):
+        invalidate_unread_counts_cache()
+    return result
+
+
+def _save_pdf_upload_for_current_user(data: bytes, filename: str) -> dict:
+    """Save an uploaded PDF as a Saved article. Raises ValueError when it is not a PDF."""
+    document = pdf_article.build_document(data, filename)
+    reader = get_reader()
+
+    def _store(feed_url: str, entry_id: str) -> bool:
+        return _keep_pdf_assets(feed_url, entry_id, document)
+
+    with get_meta_connection() as conn:
+        result = saved_articles_service.save_pdf_upload(
+            reader, conn, document, store_files=_store, enqueue_archive=starred_archive_service.enqueue_archive
+        )
+    if result.get("created_feed"):
+        invalidate_meta_structure_cache()
+        invalidate_problematic_feeds_cache()
+    if result["ok"]:
         invalidate_unread_counts_cache()
     return result
 
@@ -25590,7 +25681,8 @@ def _refresh_captured_article_for_current_user(
     _base = fetch_full_page_article if mode == CAPTURE_MODE_FULL else fetch_readability_article
     # Keep the page we already fetched, so a date can be mined from it without a
     # second request. readability strips head metadata, which is where the date is.
-    _capture: dict = {}
+    with get_meta_connection() as conn:
+        _capture: dict = {"keep_pdf": saved_articles_service.is_kept_entry(get_reader(), conn, feed_url, entry_id)}
 
     _scraped_selector = _scraped_feed_content_selector(feed_url) if mode != CAPTURE_MODE_ARCHIVE else ""
 
@@ -25611,6 +25703,12 @@ def _refresh_captured_article_for_current_user(
             return _base(target)  # a caller-supplied extractor without the kwarg
 
     reader = get_reader()
+
+    def _enqueue(feed: str, entry: str) -> None:
+        if "pdf" in _capture:
+            _keep_pdf_assets(feed, entry, _capture["pdf"])
+        starred_archive_service.enqueue_archive(feed, entry)
+
     with get_meta_connection() as conn:
         result = saved_articles_service.refresh_captured_article(
             reader,
@@ -25618,7 +25716,7 @@ def _refresh_captured_article_for_current_user(
             feed_url,
             entry_id,
             extract=extract,
-            enqueue_archive=starred_archive_service.enqueue_archive,
+            enqueue_archive=_enqueue,
             is_boilerplate_extraction=starred_archive_service.extraction_matches_sibling,
             is_richer=_autofetch_is_richer if only_if_richer else None,
             bump_received=bump_received,
@@ -25916,7 +26014,7 @@ async def api_bookmarklet_save(request: Request):
         )
     if not (isinstance(page_html, str) and page_html.strip()):
         page_html = None
-    elif _MARKDOWN_URL_RE.search(urlparse(url).path):
+    elif _MARKDOWN_URL_RE.search(urlparse(url).path) or pdf_article.is_pdf_url(url):
         # A raw .md/.md.txt page captures as the browser's <pre> wrapper —
         # drop the capture and let the server fetch + Markdown-convert.
         page_html = None
