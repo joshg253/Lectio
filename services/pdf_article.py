@@ -13,7 +13,9 @@ import io
 import logging
 import re
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from typing import Any
 from urllib.parse import unquote, urlparse
 
 from pypdf import PdfReader
@@ -32,6 +34,7 @@ MAX_IMAGE_ATTEMPTS = 300
 MAX_CONTENT_STREAM_BYTES = 3 * 1024 * 1024
 MAX_TEXT_CHARS = 2_000_000
 MAX_SECONDS = 60.0
+MAX_FORM_DEPTH = 5
 
 
 @dataclass
@@ -145,15 +148,26 @@ def _paragraphs(text: str) -> list[str]:
     return out
 
 
-def _declared_image(page, key):
-    """The image's XObject, without decoding it; None for an inline image, which the content stream cap already bounds."""
-    node = page
+def _image_xobjects(node, path: tuple[str, ...] = (), depth: int = 0) -> Iterator[tuple[list[str] | str, Any]]:
+    """``(key for page.images, XObject)`` for each image in *node*'s resources, forms included. Nothing is decoded.
+
+    ``page.images.keys()`` is not used: it decodes inline images while listing them, before any limit can apply."""
     try:
-        for name in key if isinstance(key, list) else [key]:
-            node = node["/Resources"]["/XObject"][name]
-    except Exception:  # noqa: BLE001
-        return None
-    return node
+        xobjects = node["/Resources"]["/XObject"]
+        names = list(xobjects)
+    except Exception:  # noqa: BLE001 — a page with no XObjects has no images
+        return
+    for name in names:
+        try:
+            xobject = xobjects[name]
+            subtype = xobject.get("/Subtype")
+        except Exception:  # noqa: BLE001
+            continue
+        full = (*path, name)
+        if subtype == "/Image":
+            yield (list(full) if len(full) > 1 else name), xobject
+        elif subtype == "/Form" and depth < MAX_FORM_DEPTH:
+            yield from _image_xobjects(xobject, full, depth + 1)
 
 
 class _ImageBudget:
@@ -167,30 +181,24 @@ class _ImageBudget:
         self.attempts += 1
         if self.attempts > MAX_IMAGE_ATTEMPTS:
             return False
-        if xobject is None:
-            return True
         ref = getattr(xobject, "indirect_reference", None)
         if ref is not None:
             if ref.idnum in self.seen_objects:
                 return False
             self.seen_objects.add(ref.idnum)
-        width, height = xobject.get("/Width", 0), xobject.get("/Height", 0)
-        return width * height <= MAX_IMAGE_PIXELS
+        # A soft mask is a second image decoded along with this one, with its own dimensions.
+        mask = xobject.get("/SMask")
+        return all(x.get("/Width", 0) * x.get("/Height", 0) <= MAX_IMAGE_PIXELS for x in (xobject, mask) if x is not None)
 
 
 def _page_images(page, budget: _ImageBudget, deadline: float) -> list[tuple[bytes, str, str]]:
     """``(data, content_type, extension)`` for each usable image on *page*. One broken image never loses the others."""
     found: list[tuple[bytes, str, str]] = []
-    try:
-        keys = list(page.images.keys())
-    except Exception as exc:  # noqa: BLE001
-        LOGGER.warning("pdf: could not list a page's images: %s", exc)
-        return found
-    for key in keys:
+    for key, xobject in _image_xobjects(page):
         if time.monotonic() > deadline:
             break
         try:
-            if not budget.allows(_declared_image(page, key)):
+            if not budget.allows(xobject):
                 continue
             item = page.images[key]
             image = item.image

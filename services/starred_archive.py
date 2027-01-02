@@ -943,6 +943,8 @@ class StarredArchiveService:
                         "UPDATE archived_asset_link SET feed_url = ?, entry_id = ? WHERE feed_url = ? AND entry_id = ?",
                         (dst_feed, dst_id, src_feed, src_id),
                     )
+            if complete:
+                self.recompute_content_size_bytes(dst_feed, dst_id)
             return True
         except sqlite3.Error as exc:
             LOGGER.warning(
@@ -1907,7 +1909,9 @@ class StarredArchiveService:
         return "" if content_html else document.html
 
     def _has_pdf_original(self, feed_url: str, entry_id: str) -> bool:
-        return any(url.startswith(pdf_article.SCHEME) for url in self.get_entry_asset_map(feed_url, entry_id))
+        # The original specifically: an extracted image alone would leave the worker thinking there is nothing to restore.
+        urls = self.get_entry_asset_map(feed_url, entry_id)
+        return any(url.startswith(pdf_article.SCHEME) and url.endswith(".pdf") for url in urls)
 
     def _lookup_lead_image_url(self, feed_url: str, entry_id: str) -> str | None:
         try:

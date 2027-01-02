@@ -25279,21 +25279,18 @@ def _save_pdf_upload_for_current_user(data: bytes, filename: str) -> dict:
     document = pdf_article.build_document(data, filename)
     reader = get_reader()
 
-    stored: list[bool] = []
-
-    def _enqueue(feed_url: str, entry_id: str) -> None:
-        stored.append(_keep_pdf_assets(feed_url, entry_id, document))
-        starred_archive_service.enqueue_archive(feed_url, entry_id)
+    def _store(feed_url: str, entry_id: str) -> bool:
+        return _keep_pdf_assets(feed_url, entry_id, document)
 
     with get_meta_connection() as conn:
-        result = saved_articles_service.save_pdf_upload(reader, conn, document, enqueue_archive=_enqueue)
+        result = saved_articles_service.save_pdf_upload(
+            reader, conn, document, store_files=_store, enqueue_archive=starred_archive_service.enqueue_archive
+        )
+    if result.get("created_feed"):
+        invalidate_meta_structure_cache()
+        invalidate_problematic_feeds_cache()
     if result["ok"]:
-        if result.get("created_feed"):
-            invalidate_meta_structure_cache()
-            invalidate_problematic_feeds_cache()
         invalidate_unread_counts_cache()
-        if stored != [True]:
-            result["ok"], result["error"] = False, "The PDF could not be stored. Keep your copy and upload it again."
     return result
 
 

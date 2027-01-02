@@ -921,8 +921,8 @@ def upload_pdf_route(pdf_file: Annotated[UploadFile, File(...)]):
         return JSONResponse({"ok": False, "error": f"The PDF is over the {limit} MB limit."}, status_code=413)
     try:
         result = _save_pdf_upload_for_current_user(data, pdf_file.filename or "document.pdf")
-    except ValueError as exc:
-        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    except ValueError:
+        return JSONResponse({"ok": False, "error": "That file is not a PDF."}, status_code=400)
     return JSONResponse(result, status_code=200 if result["ok"] else 400)
 
 

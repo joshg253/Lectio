@@ -847,14 +847,26 @@ def _resurface_saved(reader, conn: sqlite3.Connection, existing, result: dict) -
         LOGGER.warning("save-article: resurface failed for %s: %s", entry_id, exc)
 
 
-def save_pdf_upload(reader, conn: sqlite3.Connection, document, *, enqueue_archive: Callable[[str, str], None] | None = None) -> dict:
-    """Save an uploaded PDF (a ``pdf_article.PdfDocument``). There is no URL, so the entry is keyed by the file's hash and has no link;
-    the caller stores the original, which is then the only way back to the file."""
+def save_pdf_upload(
+    reader,
+    conn: sqlite3.Connection,
+    document,
+    *,
+    store_files: Callable[[str, str], bool],
+    enqueue_archive: Callable[[str, str], None] | None = None,
+) -> dict:
+    """Save an uploaded PDF (a ``pdf_article.PdfDocument``). There is no URL, so the entry is keyed by the file's hash and has no link.
+
+    *store_files* keeps the original and images, and runs **before** the entry exists: they are the only copy, so a failure (or a crash)
+    must not leave an article that looks saved."""
     entry_id = "lectio:pdf/" + document.original.source_url.removeprefix("lectio-pdf:").split("/", 1)[0]
     result: dict = {"ok": False, "error": None, "duplicate": False, "feed_url": SAVED_FEED_URL, "entry_id": entry_id}
     result["title"] = document.title
     result["created_feed"] = ensure_saved_feed(reader)
     existing = reader.get_entry((SAVED_FEED_URL, entry_id), None)
+    if not store_files(SAVED_FEED_URL, entry_id):
+        result["error"] = "The PDF could not be stored. Keep your copy and upload it again."
+        return result
     if existing is not None:
         result["duplicate"] = True
         result["title"] = existing.title or document.title

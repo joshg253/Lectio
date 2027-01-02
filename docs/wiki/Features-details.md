@@ -20,7 +20,7 @@ including saves from feeds you've unsubscribed from, so you can re-fetch or dele
 retried automatically by nightly maintenance (a few rows a night, at most 3 times, a week apart); after that they stay on the list.
 
 **Save a PDF.** Paste a PDF's link into Save Article, or upload the file there (25 MB limit). Text and images are extracted into a readable
-article and the original is attached. Tables, columns and page layout stay in the original; a scanned PDF shows its page images but no text. AES-encrypted PDFs can't be read (only the original is kept), and very large or complex pages are
+article and the original is attached. Tables, columns and page layout stay in the original; a scanned PDF shows its page images but no text. Images embedded inline in the page (usually tiny ones) are left to the original. AES-encrypted PDFs can't be read (only the original is kept), and very large or complex pages are
 skipped. Unstarring an uploaded PDF deletes Lectio's only copy.
 
 **Keep the files a post links to.** Some posts are really a wrapper around a

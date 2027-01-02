@@ -11,10 +11,10 @@ from PIL import Image
 from services import pdf_article
 
 
-def make_pdf(lines: list[str], image_side: int | None = None) -> bytes:
+def make_pdf(lines: list[str], image_side: int | None = None, extra: str = "") -> bytes:
     """A one-page PDF with *lines* of text and, optionally, a square RGB image."""
     text = "BT /F1 12 Tf 72 720 Td " + " ".join(f"({line}) Tj 0 -14 Td" for line in lines) + " ET"
-    content = text + (" q 200 0 0 200 72 300 cm /Im1 Do Q" if image_side else "")
+    content = text + (" q 200 0 0 200 72 300 cm /Im1 Do Q" if image_side else "") + extra
     resources = "/Font << /F1 5 0 R >>" + (" /XObject << /Im1 6 0 R >>" if image_side else "")
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
@@ -96,3 +96,9 @@ def test_text_is_capped(monkeypatch):
 def test_huge_content_stream_is_not_parsed(monkeypatch):
     monkeypatch.setattr(pdf_article, "MAX_CONTENT_STREAM_BYTES", 10)
     assert "Hello" not in pdf_article.build_document(make_pdf(["Hello."]), "a.pdf").html
+
+
+def test_inline_images_are_never_decoded():
+    # pypdf decodes inline images just to list them, before any size check can run, so they are left to the original.
+    inline = " q 200 0 0 200 72 100 cm BI /W 128 /H 128 /CS /RGB /BPC 8 /F /AHx ID " + "ff0000" * 128 * 128 + "> EI Q"
+    assert pdf_article.build_document(make_pdf(["Hello."], extra=inline), "a.pdf").images == []

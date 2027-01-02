@@ -46,7 +46,8 @@ The Fever, GReader, Miniflux and FreshRSS-style APIs serve stored content as is,
 third-party clients, and likely not in emailed articles. Text is fine.
 
 Also open: removing an upload's archive (unstar, or Remove on its attachment) deletes the only copy with no confirmation, and re-fetching a
-revised PDF leaves the previous original attached.
+revised PDF leaves the previous original attached. The 25 MB upload limit is checked after the body has been received: `_CSRFMiddleware`
+buffers every POST body in memory, before authentication, so a request-size limit belongs there and covers all upload routes.
 
 ## Tier 4 — needs a plan or a decision
 

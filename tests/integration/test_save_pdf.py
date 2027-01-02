@@ -39,6 +39,11 @@ def _entry(entry_id):
         return reader.get_entry(("lectio:saved", entry_id))
 
 
+def _entry_or_none(entry_id):
+    with main.get_reader() as reader:
+        return reader.get_entry(("lectio:saved", entry_id), None)
+
+
 def _assets(entry_id):
     return main.starred_archive_service.get_entry_asset_map("lectio:saved", entry_id)
 
@@ -165,12 +170,14 @@ def test_refetching_an_unkept_feed_entry_stores_no_unresolvable_images(configure
     with main.get_reader() as reader:
         body = reader.get_entry((feed, URL)).content[0].value
     assert "Hello there." in body and "lectio-pdf:" not in body
+    assert main.starred_archive_service.get_entry_asset_map(feed, URL) == {}
 
 
 def test_refetch_accepts_a_percent_encoded_name(configured, monkeypatch):
+    url = "https://example.com/papers/%47%72eat%20%50aper.pdf"  # "Great Paper": matches only once decoded
     _serve(monkeypatch)
-    main._save_article_for_current_user(URL)
-    result = main._refresh_captured_article_for_current_user("lectio:saved", URL)
+    main._save_article_for_current_user(url)
+    result = main._refresh_captured_article_for_current_user("lectio:saved", url)
     assert result["ok"], result
 
 
@@ -197,7 +204,9 @@ def test_failed_first_fetch_is_recovered_by_the_worker(configured, monkeypatch):
 
 def test_upload_that_cannot_be_stored_is_reported(configured, monkeypatch):
     monkeypatch.setattr(main.starred_archive_service, "store_asset", lambda *a: False)
-    assert not main._save_pdf_upload_for_current_user(make_pdf(["Hello."]), "a.pdf")["ok"]
+    result = main._save_pdf_upload_for_current_user(make_pdf(["Hello."]), "a.pdf")
+    assert not result["ok"]
+    assert _entry_or_none(result["entry_id"]) is None
 
 
 def test_dropping_a_duplicate_capture_keeps_its_pdf_files(configured):
@@ -209,6 +218,8 @@ def test_dropping_a_duplicate_capture_keeps_its_pdf_files(configured):
         )
     assert service.rekey_archive("lectio:saved", entry_id, "https://x.test/f", "y")
     assert len(service.get_entry_asset_map("https://x.test/f", "y")) == 2
+    with main.archive_conn() as conn:
+        assert conn.execute("SELECT content_size_bytes FROM archived_entry WHERE entry_id = 'y'").fetchone()[0] > 0
 
 
 def test_non_latin_filename_can_be_downloaded(configured):
@@ -226,3 +237,11 @@ def test_pdf_fetch_honors_the_host_cooldown(configured, monkeypatch):
             main.fetch_readability_article(URL)
     main.page_fetcher._state.clear()
     assert len(calls) == 1
+
+
+def test_an_image_alone_does_not_count_as_having_the_original(configured):
+    service = main.starred_archive_service
+    service.store_asset("lectio:saved", URL, "lectio-pdf:abc/image-1.png", b"x", "image/png")
+    assert not service._has_pdf_original("lectio:saved", URL)
+    service.store_asset("lectio:saved", URL, "lectio-pdf:abc/a.pdf", b"%PDF-", "application/pdf")
+    assert service._has_pdf_original("lectio:saved", URL)
