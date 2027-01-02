@@ -14,12 +14,12 @@ Last reprioritized 2026-12-30. Within a tier, items are listed in the order to p
 
 ## Tier 1 — bugs worth doing first
 
-**Startup fails with `LECTIO_DEBUG=1`** (so `make run` does): the dev-feed auto-subscribe in `lifespan` opens the meta DB with no user bound
-and raises `TenancyUnboundError`.
+Nothing open.
 
 ## Tier 2 — small, decided fixes
 
-Nothing open.
+**Debug dev feeds assume port 8000**: `_subscribe_dev_feeds` hardcodes it, while `.vscode/launch.json` debugs on 8001, so they never fill
+there.
 
 ## Tier 3 — sized, ready to build
 

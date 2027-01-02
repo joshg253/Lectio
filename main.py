@@ -2204,6 +2204,30 @@ def is_async_action_request(request: Request, expected_header: str | None = None
     return requested_with == expected_header
 
 
+def _subscribe_dev_feeds() -> None:
+    """Debug mode: subscribe the bound user's ``_Lectio`` folder to the local dev feeds, if that user is an admin.
+
+    The subscriptions outlive debug mode, so other accounts are left alone. No feed refresh here: the server these feeds come from is
+    not listening until startup finishes. The next refresh picks them up."""
+    uid = tenancy.current_user_id()
+    if not any(u["user_id"] == uid and u.get("is_admin") for u in user_store.list_users()):
+        return
+    dev_base = "http://127.0.0.1:8000"
+    dev_urls = [f"{dev_base}/dev/feeds/email-{kind}.{ext}" for kind in ("match", "skip") for ext in ("xml", "atom", "json")]
+    with get_meta_connection() as conn:
+        folder_id = _get_lectio_folder_id(conn)
+    if not folder_id:
+        return
+    for dev_url in dev_urls:
+        try:
+            with get_meta_connection() as conn:
+                already = conn.execute("SELECT 1 FROM folder_feeds WHERE folder_id = ? AND feed_url = ?", (folder_id, dev_url)).fetchone()
+            if not already:
+                add_feed_to_folder(dev_url, folder_id)
+        except Exception:
+            LOGGER.exception("[dev-feeds] failed to subscribe %s", dev_url)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
@@ -2504,35 +2528,8 @@ async def lifespan(app: FastAPI):
             name="daily-maintenance",
         ).start()
 
-    # In debug mode, auto-subscribe dev feeds to the _Lectio folder.
     if DEBUG_MODE:
-        _dev_base = "http://127.0.0.1:8000"
-        _dev_urls = [
-            f"{_dev_base}/dev/feeds/email-match.xml",
-            f"{_dev_base}/dev/feeds/email-match.atom",
-            f"{_dev_base}/dev/feeds/email-match.json",
-            f"{_dev_base}/dev/feeds/email-skip.xml",
-            f"{_dev_base}/dev/feeds/email-skip.atom",
-            f"{_dev_base}/dev/feeds/email-skip.json",
-        ]
-        with get_meta_connection() as conn:
-            _lectio_folder_id = _get_lectio_folder_id(conn)
-        if _lectio_folder_id:
-            _dev_newly_added: list[str] = []
-            for _dev_url in _dev_urls:
-                try:
-                    with get_meta_connection() as _c:
-                        _already = _c.execute(
-                            "SELECT 1 FROM folder_feeds WHERE folder_id = ? AND feed_url = ?",
-                            (_lectio_folder_id, _dev_url),
-                        ).fetchone()
-                    if not _already:
-                        add_feed_to_folder(_dev_url, _lectio_folder_id)
-                        _dev_newly_added.append(_dev_url)
-                except Exception:
-                    LOGGER.exception("[dev-feeds] failed to subscribe %s", _dev_url)
-            if _dev_newly_added:
-                feed_refresh_service.update_feeds(_dev_newly_added)
+        _for_each_background_user("dev-feed subscribe", _subscribe_dev_feeds)
 
     try:
         yield
