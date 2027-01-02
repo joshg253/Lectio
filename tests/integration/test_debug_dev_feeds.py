@@ -32,6 +32,7 @@ def test_debug_startup_subscribes_dev_feeds_for_admins_only(monkeypatch):
     ]
     tenancy.ensure_user_data_dir("reader2")
     monkeypatch.setattr(main, "DEBUG_MODE", True)
+    monkeypatch.setenv("LECTIO_DISABLE_STARTUP_BACKFILL", "1")  # a running scheduler would call update_feeds on its own
     monkeypatch.setattr(main.user_store, "list_users", lambda: users)
     monkeypatch.setattr(main, "websub_service", None)  # with a public URL set, subscribing would start hub discovery threads
     fetched: list[str] = []
@@ -41,11 +42,17 @@ def test_debug_startup_subscribes_dev_feeds_for_admins_only(monkeypatch):
         with main.get_meta_connection() as conn:
             return conn.execute("SELECT COUNT(*) FROM folder_feeds WHERE feed_url LIKE '%/dev/feeds/%'").fetchone()[0]
 
-    for _ in range(2):  # the second start takes the already-subscribed path
+    def start() -> None:
         with unbound_tenancy(), TestClient(main.app):
             pass
 
+    start()
     assert dev_feed_count() == 6
+    with main.get_meta_connection() as conn:  # the admin moves one out to Uncategorized, which is stored as no folder row
+        conn.execute("DELETE FROM folder_feeds WHERE feed_url LIKE '%/dev/feeds/email-skip.json'")
+    start()
+
+    assert dev_feed_count() == 5
     with tenancy.user_context("reader2"):
         assert dev_feed_count() == 0
     assert fetched == []  # the server is not listening yet during startup, so a fetch of its own URL can only fail

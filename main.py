@@ -2220,9 +2220,9 @@ def _subscribe_dev_feeds() -> None:
         return
     for dev_url in dev_urls:
         try:
-            with get_meta_connection() as conn:
-                already = conn.execute("SELECT 1 FROM folder_feeds WHERE folder_id = ? AND feed_url = ?", (folder_id, dev_url)).fetchone()
-            if not already:
+            with get_reader() as reader:
+                subscribed = reader.get_feed(dev_url, None) is not None
+            if not subscribed:  # wherever it was moved to stays; add_feed_to_folder would pull it back into _Lectio
                 add_feed_to_folder(dev_url, folder_id)
         except Exception:
             LOGGER.exception("[dev-feeds] failed to subscribe %s", dev_url)
