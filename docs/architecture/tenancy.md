@@ -143,7 +143,8 @@ The startup tasks follow the same rule:
 the scraped-feed sync, auto-taggers, guid-churn dedup, and the YouTube /
 lead-image / starred-archive / read-history backfills all run once per enabled
 user via `_for_each_background_user` — a bare daemon thread inherits no
-contextvar, so running them unwrapped would raise. The starred-archive
+contextvar, so running them unwrapped would raise. So does the `LECTIO_DEBUG` dev-feed
+subscribe, which acts for admins only because its subscriptions outlive debug mode. The starred-archive
 worker (`StarredArchiveService`) is one long-lived global thread; each poll cycle
 it scans every background user's archive DB under that user's context (injected
 `background_user_ids`), so a single worker drains all users' queues. Work that is genuinely global runs once in
